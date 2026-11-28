@@ -1952,11 +1952,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
     func applicationDidResignActive(_ notification: Notification) { autoHideIfNeeded() }
     private func autoHideIfNeeded() {
         guard windowIsVisible else { return }
-        guard activeModalDialogCount == 0 else { return }
         guard appStore.closeOnFocusLoss else { return }
+        guard activeModalDialogCount == 0 else { return }
         guard !isPerformingExternalSystemDrag else { return }
-        guard !appStore.isSetting else { return }
-        guard !(appStore.isPresentingUninstallPrompt && appStore.keepLaunchpadVisibleDuringPrompts) else { return }
         hideWindow()
     }
     
