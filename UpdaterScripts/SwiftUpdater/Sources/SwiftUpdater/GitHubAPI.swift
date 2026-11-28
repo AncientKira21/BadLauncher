@@ -26,7 +26,7 @@ struct ReleaseMetadata: Decodable {
 
 enum GitHubClient {
     static let owner = "AncientKira21"
-    static let repo = "BadLaunchpad"
+    static let repo = "BadLauncher"
 
     static func latestRelease(tag overrideTag: String?, token: String?) async throws -> ReleaseMetadata {
         let url: URL

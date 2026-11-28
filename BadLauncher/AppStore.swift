@@ -8909,7 +8909,7 @@ final class AppStore: ObservableObject {
     }
 
     private func fetchLatestRelease() async throws -> GitHubRelease {
-        let url = URL(string: "https://api.github.com/repos/AncientKira21/BadLaunchpad/releases/latest")!
+        let url = URL(string: "https://api.github.com/repos/AncientKira21/BadLauncher/releases/latest")!
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
