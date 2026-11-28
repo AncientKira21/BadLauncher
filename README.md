@@ -15,7 +15,7 @@
 
 | | |
 |:---:|:---:|
-| ![](./public/BadLauncher.heic) | ![](./public/setting1.webp) |
+| ![](./public/BadLauncher.webp) | ![](./public/setting1.webp) |
 | ![](./public/setting2.webp) | ![](./public/setting3.webp) |
 
 MacOS Tahoe removed launchpad,and it's so hard to use, it's doesn't use your Bio GPU, please apple, at least give people an option to switch back. Before that, here is LaunchNext
