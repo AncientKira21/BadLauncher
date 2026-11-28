@@ -6,7 +6,7 @@
 
 **[Download here](https://github.com/RoversX/LaunchNext/releases/latest)** - Get the latest release
 
-- **Website**: [ancientkira21.github.io/projects](ancientkira21.github.io/projects)
+- **Website**: [ancientkira21.github.io/projects](https://ancientkira21.github.io/projects)
 - **Docs**: Unavailable
 
 ⭐ Consider starring [BadLauncher](https://github.com/AncientKira21/BadLaunchpad) and especially [LaunchNext](https://github.com/RoversX/LaunchNext) and [LaunchNow](https://github.com/ggkevinnnn/LaunchNow)!
