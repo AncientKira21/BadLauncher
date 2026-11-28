@@ -134,8 +134,16 @@ if [ "$FORMAT" = "dmg" ] || [ "$FORMAT" = "both" ]; then
 
   codesign --force --sign "$APP_SIGN_ID" "$TMP_DMG"
   cp "$TMP_DMG" "$OUT_DMG"
-  echo "DMG ready: $OUT_DMG"
+  DMG_SHA256="$(shasum -a 256 "$OUT_DMG" | awk '{print $1}')"
+  echo "DMG ready: $OUT_DMG (sha256: $DMG_SHA256)"
 fi
+
+# Also package .zip for the built-in SwiftUpdater auto-updater
+echo "==> Packaging ZIP (for auto-updater)..."
+OUT_ZIP="$DIST_DIR/BadLauncher-${VERSION}.zip"
+rm -f "$OUT_ZIP"
+ditto -c -k --sequesterRsrc --keepParent "$STAGED_APP" "$OUT_ZIP"
+echo "ZIP ready: $OUT_ZIP"
 
 if [ "$FORMAT" = "pkg" ] || [ "$FORMAT" = "both" ]; then
   echo "==> Packaging PKG..."
@@ -167,7 +175,15 @@ if [ "$FORMAT" = "pkg" ] || [ "$FORMAT" = "both" ]; then
   fi
 
   cp "$TMP_PKG" "$OUT_PKG"
-  echo "PKG ready: $OUT_PKG"
+  PKG_SHA256="$(shasum -a 256 "$OUT_PKG" | awk '{print $1}')"
+  echo "PKG ready: $OUT_PKG (sha256: $PKG_SHA256)"
+
+  CASK_FILE="$ROOT_DIR/Casks/badlauncher.rb"
+  if [ -f "$CASK_FILE" ]; then
+    /usr/bin/sed -i '' -E "s/^  version \".*\"/  version \"${VERSION}\"/" "$CASK_FILE"
+    /usr/bin/sed -i '' -E "s/^  sha256 .*/  sha256 \"${PKG_SHA256}\"/" "$CASK_FILE"
+    echo "Updated Homebrew cask (PKG): $CASK_FILE"
+  fi
 fi
 
 echo "==> Done! Shipping artifacts in: $DIST_DIR"

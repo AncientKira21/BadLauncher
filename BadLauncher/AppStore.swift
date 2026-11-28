@@ -8909,7 +8909,7 @@ final class AppStore: ObservableObject {
     }
 
     private func fetchLatestRelease() async throws -> GitHubRelease {
-        let url = URL(string: "https://api.github.com/repos/RoversX/LaunchNext/releases/latest")!
+        let url = URL(string: "https://api.github.com/repos/AncientKira21/BadLaunchpad/releases/latest")!
         var request = URLRequest(url: url)
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
@@ -9105,7 +9105,7 @@ final class AppStore: ObservableObject {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
 
-        let assetPattern = "LaunchNext.*\\.zip"
+        let assetPattern = "BadLauncher.*\\.zip"
         let bundlePath = Bundle.main.bundlePath
 
         var arguments: [String] = ["-na", "Terminal", "--args", updaterURL.path]

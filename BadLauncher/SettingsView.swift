@@ -2848,13 +2848,13 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
             HStack(spacing: 12) {
                 glassButton(title: appStore.localized(.aboutProjectLink), systemImage: "arrow.up.right.square") {
-                    openExternalLink("https://github.com/RoversX/LaunchNext")
+                    openExternalLink("https://github.com/AncientKira21/BadLaunchpad")
                 }
                 glassButton(title: appStore.localized(.aboutReportBug), systemImage: "exclamationmark.bubble") {
-                    openExternalLink("https://github.com/RoversX/LaunchNext/issues")
+                    openExternalLink("https://github.com/AncientKira21/BadLaunchpad/issues")
                 }
                 glassButton(title: appStore.localized(.aboutContribute), systemImage: "hands.sparkles") {
-                    openExternalLink("https://github.com/RoversX/LaunchNext")
+                    openExternalLink("https://github.com/AncientKira21/BadLaunchpad")
                 }
                 glassButton(title: appStore.localized(.aboutBlog), systemImage: "globe") {
                     openExternalLink("https://blog.closex.org")

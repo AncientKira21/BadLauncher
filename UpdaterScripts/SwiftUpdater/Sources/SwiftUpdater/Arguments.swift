@@ -11,7 +11,7 @@ struct UpdaterArguments {
     var resetLanguage: Bool
     var holdWindow: Bool
 
-    static let defaultAssetPattern = "LaunchNext.*\\.zip"
+    static let defaultAssetPattern = "BadLauncher.*\\.zip"
 }
 
 enum ArgumentError: Error {
