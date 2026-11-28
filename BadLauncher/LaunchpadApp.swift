@@ -536,6 +536,18 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
                 self?.scheduleGestureWakeRecovery()
             }
             .store(in: &cancellables)
+
+        center.publisher(for: NSWorkspace.didActivateApplicationNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] notification in
+                guard let self else { return }
+                if let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                   app.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+                    return
+                }
+                self.autoHideIfNeeded()
+            }
+            .store(in: &cancellables)
     }
 
     private func scheduleGestureWakeRecovery() {
