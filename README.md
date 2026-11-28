@@ -15,12 +15,12 @@
 
 | | |
 |:---:|:---:|
-| ![](./public/banner.webp) | ![](./public/setting1.webp) |
+| ![](./public/BadLauncher.heic) | ![](./public/setting1.webp) |
 | ![](./public/setting2.webp) | ![](./public/setting3.webp) |
 
 MacOS Tahoe removed launchpad,and it's so hard to use, it's doesn't use your Bio GPU, please apple, at least give people an option to switch back. Before that, here is LaunchNext
 
-*Built upon [LaunchNow](https://github.com/ggkevinnnn/LaunchNow) by ggkevinnnn - huge thanks to the original project!❤️*
+*Built upon [LaunchNow](https://github.com/ggkevinnnn/LaunchNow) by ggkevinnnn and LaunchNext by RoversX - huge thanks to the original projects!❤️*
 
 *LaunchNow has chosen the GPL 3 license. LaunchNext follows the same licensing terms.*
 
