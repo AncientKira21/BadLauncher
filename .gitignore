@@ -4,10 +4,10 @@ xcuserdata/
 *.xcuserdatad
 
 # Build artifacts
-build/
+build/*
+!build/dist/
 DerivedData/
 .build/
-dist/
 
 # macOS
 .DS_Store
