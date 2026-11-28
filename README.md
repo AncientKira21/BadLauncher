@@ -2,35 +2,36 @@
 
 **Languages**: [English](README.md) | [简体中文](i18n/README.zh.md) | [繁體中文](i18n/README.zh-TW.md) | [日本語](i18n/README.ja.md) | [한국어](i18n/README.ko.md) | [Français](i18n/README.fr.md) | [Español](i18n/README.es.md) | [Deutsch](i18n/README.de.md) | [Русский](i18n/README.ru.md) | [हिन्दी](i18n/README.hi.md) | [Tiếng Việt](i18n/README.vi.md) | [Italiano](i18n/README.it.md) | [Čeština](i18n/README.cs.md) | [Polski](i18n/README.pl.md)
 
-## 📥 Download
+## Download
 
 **[Download here](https://github.com/RoversX/LaunchNext/releases/latest)** - Get the latest release
 
-🌐 **Website**: [closex.org/launchnext](https://closex.org/launchnext/)  
-📚 **Docs**: [docs.closex.org/launchnext](https://docs.closex.org/launchnext/)
+- **Website**: [ancientkira21.github.io/projects](ancientkira21.github.io/projects)
+- **Docs**: Unavailable
 
-⭐ Consider starring [LaunchNext](https://github.com/RoversX/LaunchNext) and especially [LaunchNow](https://github.com/ggkevinnnn/LaunchNow)!
+⭐ Consider starring [BadLauncher](https://github.com/AncientKira21/BadLaunchpad) and especially [LaunchNext](https://github.com/RoversX/LaunchNext) and [LaunchNow](https://github.com/ggkevinnnn/LaunchNow)!
 
-🖥️ Please also try my new open-source agent terminal multiplexer [ThinkTerm](https://github.com/RoversX/ThinkTerm), I've spent over half a year on it 🥺
+🖥️ Please also try my not-so-popular open-source Minecraft mod MCArem, I've spent over 4 months on it 🥺
 
 | | |
 |:---:|:---:|
 | ![](./public/BadLauncher.png) | ![](./public/WindowedMode.png) |
 | ![](./public/Settings1.png) | ![](./public/Settings2.png) |
 
-MacOS Tahoe removed launchpad,and it's so hard to use, it's doesn't use your Bio GPU, please apple, at least give people an option to switch back. Before that, here is LaunchNext
+macOS Tahoe removed the Launchpad, and the current spotlight is cool, but it should be seperate, not merged. Please, Apple, at least allow us to switch back. Before that, here is BadLauncher, an almost 1:1 clone of the OG macOS Launchpad so you can have your favorites back.
 
-*Built upon [LaunchNow](https://github.com/ggkevinnnn/LaunchNow) by ggkevinnnn and LaunchNext by RoversX - huge thanks to the original projects!❤️*
+*Built upon [LaunchNow](https://github.com/ggkevinnnn/LaunchNow) by ggkevinnnn and [LaunchNext](https://github.com/RoversX/LaunchNext) by RoversX - huge thanks to the original projects!❤️*
 
-*LaunchNow has chosen the GPL 3 license. LaunchNext follows the same licensing terms.*
+*LaunchNow has chosen the GPL-3 license. LaunchNext and BadLauncher follows the same licensing terms.*
 
 ### Install with Homebrew 🍺
 
+Unavailable as of now. But you can get LaunchNext via HomeBrew!
 ```bash
 brew install --cask RoversX/homebrew-tap/launchnext
 ```
 
-LaunchNext includes its own updater. The Homebrew cask is mainly for installation and manual upgrades.
+BadLauncher includes its own updater. The Homebrew cask is mainly for installation and manual upgrades.
 
 ⚠️ **If macOS blocks the app, run this in Terminal:**
 ```bash
@@ -45,7 +46,7 @@ After tremendous effort, starting with LaunchNext 2.4.2, releases are signed and
 Building from source? See [Configure local code signing](#configure-local-code-signing).
 
 ### What LaunchNext Delivers
-- ✅ **One-click import from old system Launchpad** - directly reads your native Launchpad SQLite database (`/private$(getconf DARWIN_USER_DIR)com.apple.dock.launchpad/db/db`) to perfectly recreate your existing folders, app positions, and layout
+- ✅ **One-click import from old Launchpads** - directly reads your native Launchpad SQLite database (`/private$(getconf DARWIN_USER_DIR)com.apple.dock.launchpad/db/db`) to perfectly recreate your existing folders, app positions, and layout
 - ✅ **Classic Launchpad experience** - works exactly like the beloved original interface
 - ✅ **Multi-language support** - full internationalization with English, Simplified Chinese, Traditional Chinese, Japanese, French, Spanish, German, Russian, and more
 - ✅ **Hide icon labels** - clean, minimalist view when you don't need app names
@@ -91,22 +92,22 @@ Reads directly from the system Launchpad database:
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/RoversX/LaunchNext.git
-   cd LaunchNext
+   git clone https://github.com/AncientKira21/BadLaunchpad
+   cd BadLauncher
    ```
 
 2. **Open in Xcode**
    ```bash
-   open LaunchNext.xcodeproj
+   open BadLauncher.xcodeproj
    ```
 
 3. <a name="configure-local-code-signing"></a>**Configure local code signing**
-   - A paid Apple Developer membership is not required to build or contribute to LaunchNext.
-   - Select the **LaunchNext target**, open **Signing & Capabilities**, set **Team** to `None`, and select `Sign to Run Locally` as the signing certificate.
+   - A paid Apple Developer membership is not required to build or contribute to BadLauncher.
+   - Select the **BadLauncher target**, open **Signing & Capabilities**, set **Team** to your team, or `None`, and select any as the signing certificate.
    - Keep Hardened Runtime enabled.
    - Xcode may mark the project file as modified after changing these local settings. Do not include signing-only changes in a pull request.
 
-   | **Xcode local signing settings for LaunchNext** | **Signed and notarized LaunchNext release** |
+   | **Xcode local signing settings for BadLauncher** | **Signed and notarized BadLauncher release** |
    | :---: | :---: |
    | <img src="./public/local-code-signing.png" alt="Xcode local signing settings for LaunchNext" width="620"> | <img src="./public/notarized-release-status.png" alt="Signed and notarized LaunchNext release status" width="300"> |
 
@@ -119,35 +120,35 @@ Reads directly from the system Launchpad database:
 
 **Regular Build:**
 ```bash
-xcodebuild -project LaunchNext.xcodeproj -scheme LaunchNext -configuration Release
+xcodebuild -project LaunchNext.xcodeproj -scheme BadLauncher -configuration Release
 ```
 
 **Universal Binary Build (Intel + Apple Silicon):**
 ```bash
-xcodebuild -project LaunchNext.xcodeproj -scheme LaunchNext -configuration Release ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO clean build
+xcodebuild -project LaunchNext.xcodeproj -scheme BadLauncher -configuration Release ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO clean build
 ```
 
 ## Usage
 
 ### Getting Started
-1. **First Launch**: LaunchNext automatically scans all installed applications
+1. **First Launch**: BadLauncher automatically scans all installed applications
 2. **Select**: Click to select apps, double-click to launch
 3. **Search**: Type to instantly filter applications
 4. **Organize**: Drag apps to create folders and custom layouts
 5. **Automate**: Enable CLI in Settings if you want terminal workflows
 
 ### Import Your Launchpad
-1. Open Settings (gear icon)
-2. Click **"Import Launchpad"**
-3. Your existing layout and folders are automatically imported
+1. Open Settings (Command + ,)
+2. Click the **"Backup"** tab
+3. Choose your backup method
 
 
 ### Display Modes
 - **Compact**: Floating window with rounded corners
 - **Fullscreen**: Full-screen mode for maximum visibility
 - **Legacy Engine** and **Next Engine + Core Animation** are available in Settings
-- LaunchNext can keep separate settings for fullscreen and compact
-- Optional fullscreen menu bar hiding is available; macOS also hides the Dock when this is enabled
+- BadLauncher can keep separate settings for fullscreen and compact
+- Optional fullscreen menu bar hiding is available; does not need to hide dock.
 
 ## Advanced Features
 
@@ -197,7 +198,7 @@ A: Ensure macOS 26.0+ and check system permissions.
 A: `Next Engine + Core Animation` is recommended for the best experience. `Legacy Engine` is still available if you need the older compatibility path.
 
 **Q: Why doesn't the CLI command exist yet?**
-A: Enable the command line interface in Settings first. LaunchNext can install and remove the managed `launchnext` command for you.
+A: Enable the command line interface in Settings first. BadLauncher can install and remove the managed `badlauncher` command for you.
 
 ## Contributing
 
@@ -223,22 +224,21 @@ We welcome contributions! Please:
 - [Grid diagnostics](scripts/diagnostics/README.md) — manual probes for the grid
   and glass overlay, with their commands and coverage limits.
 
-Unit tests live in `LaunchNextTests` and run with:
+Unit tests live in `BadLauncherTests` and run with:
 
 ```sh
-xcodebuild test -scheme LaunchNext -destination 'platform=macOS'
+xcodebuild test -scheme BadLauncher -destination 'platform=macOS'
 ```
 
 ## The Future of App Management
 
-As Apple moves away from customizable interfaces, LaunchNext represents a push toward user control and personalization. I still hope Apple brings Launchpad back.
+As Apple moves away from customizable interfaces, BadLauncher represents a push toward user control and personalization. I still hope Apple brings Launchpad back.
 
-**LaunchNext** isn't just a Launchpad replacement—it's a statement that user choice matters.
-
+**BadLauncher** isn't just a Launchpad replacement—it's a statement that user choice matters.
 
 ---
 
-**LaunchNext** - Reclaim Your App Launcher 🚀
+**BadLauncher** - Reclaim Your App Launcher 🚀
 
 *Built for macOS users who refuse to compromise on customization.*
 
@@ -248,9 +248,7 @@ As Apple moves away from customizable interfaces, LaunchNext represents a push t
 - Cursor 
 - OpenAI Codex CLI
 - Perplexity
-- Google
-
-
+- Antigravity
 
 - Experimental gesture support is built on [OpenMultitouchSupport](https://github.com/Kyome22/OpenMultitouchSupport) and the fork by [KrishKrosh](https://github.com/KrishKrosh/OpenMultitouchSupport).❤️
 
