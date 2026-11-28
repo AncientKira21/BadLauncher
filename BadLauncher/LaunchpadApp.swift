@@ -1955,6 +1955,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         guard appStore.closeOnFocusLoss else { return }
         guard activeModalDialogCount == 0 else { return }
         guard !isPerformingExternalSystemDrag else { return }
+        guard !appStore.isSetting else { return }
         hideWindow()
     }
     
