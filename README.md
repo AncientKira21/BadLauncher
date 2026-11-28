@@ -253,4 +253,4 @@ As Apple moves away from customizable interfaces, BadLauncher represents a push 
 - Experimental gesture support is built on [OpenMultitouchSupport](https://github.com/Kyome22/OpenMultitouchSupport) and the fork by [KrishKrosh](https://github.com/KrishKrosh/OpenMultitouchSupport).❤️
 
 
-![GitHub downloads](https://img.shields.io/github/downloads/AncientKira21/BadLauncher/total)
+![GitHub downloads](https://img.shields.io/github/downloads/AncientKira21/BadLaunchpad/total)
