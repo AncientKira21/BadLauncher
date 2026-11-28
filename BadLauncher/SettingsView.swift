@@ -1521,19 +1521,6 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             Divider()
 
             updateControlButton(
-                title: appStore.localized(.developmentForceOnboardingButton),
-                systemImage: "rectangle.stack.badge.play",
-                isPrimary: true
-            ) {
-                appStore.forceShowOnboarding()
-            }
-            .disabled(!appStore.isFullscreenMode)
-            .opacity(appStore.isFullscreenMode ? 1 : 0.45)
-            Text(appStore.localized(.developmentForceOnboardingHint))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            updateControlButton(
                 title: "Test update notification",
                 systemImage: "bell.badge"
             ) {
@@ -3022,18 +3009,18 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
                 HStack(alignment: .center, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Simulate Setup Screen")
+                        Text("Open Setup Screen")
                             .font(.subheadline.weight(.semibold))
-                        Text("Preview the setup screen over Launchpad. Toggles and actions inside are simulated and will not change your settings or layout.")
+                        Text("Close Settings and open the Setup screen over Launchpad.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer()
                     Button {
-                        appStore.simulateOnboarding()
+                        appStore.forceShowOnboarding()
                     } label: {
-                        Label("Simulate Setup Screen", systemImage: "rectangle.stack.badge.play")
+                        Label("Open Setup Screen", systemImage: "rectangle.stack.badge.play")
                     }
                     .buttonStyle(.borderedProminent)
                 }
