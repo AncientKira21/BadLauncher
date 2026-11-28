@@ -1,0 +1,50 @@
+<svg width="285" height="285" viewBox="0 0 285 285" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g filter="url(#filter0_ddiii_1_37)">
+<path d="M69.5494 171.299C69.173 173.244 70.2024 175.17 71.9654 176.073C78.6666 179.507 84.9539 184.03 90.565 189.641C96.2593 195.335 100.833 201.726 104.285 208.539C105.183 210.312 107.114 211.351 109.065 210.974C118.468 209.161 127.646 206.718 136.555 203.691C141.778 226.765 142.003 250.742 137.227 273.893C137.146 274.288 137.626 274.551 137.911 274.266C164.426 247.751 180.051 214.469 184.785 179.979C241.264 142.495 278.498 78.3253 278.498 5.45964C278.498 3.54893 276.949 2.00001 275.038 2.00001C202.233 1.99999 138.11 39.1719 100.612 95.5724C66.0487 100.273 32.6877 115.907 6.12004 142.475C5.83488 142.76 6.09742 143.24 6.49242 143.158C29.6904 138.374 53.7174 138.608 76.8341 143.862C73.8092 152.754 71.3659 161.915 69.5494 171.299ZM215.653 100.756C205.736 110.673 189.658 110.673 179.741 100.756C169.825 90.8397 169.825 74.7616 179.741 64.845C189.658 54.9283 205.736 54.9283 215.653 64.845C225.57 74.7616 225.57 90.8397 215.653 100.756Z" fill-rule="evenodd" clip-rule="evenodd" fill="url(#paint0_radial_1_37)"/>
+<path d="M27.7965 251.506C27.7965 226.289 41.1256 204.187 61.1223 191.858C62.8929 190.766 64.9125 192.689 64.1647 194.63C61.156 202.44 59.5067 210.925 59.5067 219.795C59.5067 220.435 60.0249 220.953 60.6641 220.953C69.5342 220.953 78.0192 219.303 85.829 216.295C87.77 215.547 89.693 217.566 88.6014 219.337C76.2729 239.334 54.17 252.663 28.9539 252.663C28.3147 252.663 27.7965 252.145 27.7965 251.506Z" fill="url(#paint1_radial_1_37)"/>
+</g>
+<defs>
+<filter id="filter0_ddiii_1_37" x="0" y="0" width="284.498" height="284.386" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="2"/>
+<feGaussianBlur stdDeviation="0.5"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.160417 0 0 0 0 0.170139 0 0 0 0 0.175 0 0 0 1 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_1_37"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="4"/>
+<feGaussianBlur stdDeviation="3"/>
+<feComposite in2="hardAlpha" operator="out"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.2 0 0 0 0 0.207843 0 0 0 0 0.211765 0 0 0 0.8 0"/>
+<feBlend mode="normal" in2="effect1_dropShadow_1_37" result="effect2_dropShadow_1_37"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect2_dropShadow_1_37" result="shape"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="2"/>
+<feGaussianBlur stdDeviation="0.5"/>
+<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.3825 0 0 0 0 0.40375 0 0 0 0 0.425 0 0 0 1 0"/>
+<feBlend mode="normal" in2="shape" result="effect3_innerShadow_1_37"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="1"/>
+<feGaussianBlur stdDeviation="0.15"/>
+<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.736215 0 0 0 0 0.748735 0 0 0 0 0.758333 0 0 0 1 0"/>
+<feBlend mode="normal" in2="effect3_innerShadow_1_37" result="effect4_innerShadow_1_37"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="-2"/>
+<feGaussianBlur stdDeviation="0.5"/>
+<feComposite in2="hardAlpha" operator="arithmetic" k2="-1" k3="1"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.0642361 0 0 0 0 0.0868383 0 0 0 0 0.104167 0 0 0 1 0"/>
+<feBlend mode="normal" in2="effect4_innerShadow_1_37" result="effect5_innerShadow_1_37"/>
+</filter>
+<radialGradient id="paint0_radial_1_37" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(337.898 -71.9921) rotate(127.724) scale(614.024 324.561)">
+<stop offset="0.159095" stop-color="#555B5E"/>
+<stop offset="0.678911" stop-color="#36393B"/>
+</radialGradient>
+<radialGradient id="paint1_radial_1_37" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(337.898 -71.9921) rotate(127.724) scale(614.024 324.561)">
+<stop offset="0.159095" stop-color="#555B5E"/>
+<stop offset="0.678911" stop-color="#36393B"/>
+</radialGradient>
+</defs>
+</svg>

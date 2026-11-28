@@ -15,8 +15,16 @@ public enum AppContextMenuTarget: Equatable {
 }
 
 public enum AppContextMenuAction: Hashable {
+    case openApp
     case showInLayout
     case showInFinder
+    case addAppToDock
+    case moveToPage(Int)
+    case moveToNewPage
+    case moveToFolder(id: String)
+    case removeFromFolder
+    case getInfo
+    case renameApp
     case copyPath
     case removeQuarantine
     case hideApp
@@ -32,8 +40,13 @@ public enum AppContextMenuAction: Hashable {
 }
 
 public enum AppContextMenuTitleKey: Equatable {
+    case openApp
     case showInLayout
     case showInFinder
+    case addAppToDock
+    case moveTo
+    case getInfo
+    case renameApp
     case copyAppPath
     case removeQuarantineInTerminal
     case hideApp
@@ -79,15 +92,26 @@ public struct AppContextMenuItem: Equatable {
 public enum AppContextMenuEntry: Equatable {
     case action(AppContextMenuItem)
     case quickLaunch(AppContextMenuItem)
+    case submenu(title: AppContextMenuTitle, entries: [AppContextMenuEntry])
     case separator
 
     public var item: AppContextMenuItem? {
         switch self {
         case .action(let item), .quickLaunch(let item):
             return item
-        case .separator:
+        case .submenu, .separator:
             return nil
         }
+    }
+}
+
+public struct AppContextMenuMoveFolderTarget: Equatable {
+    public let id: String
+    public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
     }
 }
 
@@ -115,6 +139,8 @@ public struct AppContextMenuCapabilities: Equatable {
     /// A hidden app shown only as a search result. It has no layout position,
     /// so it offers Unhide instead of Hide, Show in Layout or batch selection.
     public var isHiddenApp: Bool
+    public var pageCount: Int
+    public var moveFolderTargets: [AppContextMenuMoveFolderTarget]
 
     public init(
         canShowInLayout: Bool = false,
@@ -125,7 +151,9 @@ public struct AppContextMenuCapabilities: Equatable {
         folderQuickLaunchEnabled: Bool = false,
         folderQuickLaunchPinningEnabled: Bool = false,
         quickLaunchApps: [AppContextMenuQuickLaunchApp] = [],
-        isHiddenApp: Bool = false
+        isHiddenApp: Bool = false,
+        pageCount: Int = 1,
+        moveFolderTargets: [AppContextMenuMoveFolderTarget] = []
     ) {
         self.canShowInLayout = canShowInLayout
         self.showQuarantineRemovalAction = showQuarantineRemovalAction
@@ -136,6 +164,8 @@ public struct AppContextMenuCapabilities: Equatable {
         self.folderQuickLaunchPinningEnabled = folderQuickLaunchPinningEnabled
         self.quickLaunchApps = quickLaunchApps
         self.isHiddenApp = isHiddenApp
+        self.pageCount = pageCount
+        self.moveFolderTargets = moveFolderTargets
     }
 }
 
@@ -161,57 +191,90 @@ public enum AppContextMenuBuilder {
         capabilities: AppContextMenuCapabilities
     ) -> [AppContextMenuEntry] {
         var entries: [AppContextMenuEntry] = [
-            item(.showInFinder, .showInFinder, symbol: "folder"),
-            item(.copyPath, .copyAppPath, symbol: "doc.on.doc")
+            plainItem(.openApp, .openApp),
+            plainItem(.showInFinder, .showInFinder),
+            plainItem(.addAppToDock, .addAppToDock)
         ]
 
-        if capabilities.canShowInLayout, !capabilities.isHiddenApp {
-            entries.insert(item(.showInLayout, .showInLayout, symbol: "square.grid.3x3"), at: 0)
-        }
-
-        if capabilities.showQuarantineRemovalAction {
-            entries.append(item(.removeQuarantine, .removeQuarantineInTerminal, symbol: "terminal"))
-        }
-
-        if case .folder(_, let isPinned) = container,
-           surface == .coreAnimationFolderGrid,
-           capabilities.folderQuickLaunchPinningEnabled {
-            entries.append(.separator)
-            entries.append(
-                isPinned
-                    ? item(.unpinFromFolderQuickLaunchTop, .unpinFromFolderQuickLaunchTop, symbol: "pin.slash")
-                    : item(.pinToFolderQuickLaunchTop, .pinToFolderQuickLaunchTop, symbol: "pin")
-            )
-        }
-
         entries.append(.separator)
+
+        if !capabilities.isHiddenApp {
+            let moveSubmenuEntries = buildMoveToEntries(container: container, capabilities: capabilities)
+            if !moveSubmenuEntries.isEmpty {
+                entries.append(.submenu(title: .localized(.moveTo), entries: moveSubmenuEntries))
+            }
+        }
+
         entries.append(
             capabilities.isHiddenApp
-                ? item(.unhideApp, .unhideApp, symbol: "eye")
-                : item(.hideApp, .hideApp, symbol: "eye.slash")
+                ? plainItem(.unhideApp, .unhideApp)
+                : plainItem(.hideApp, .hideApp)
         )
 
-        if surface == .coreAnimationMainGrid, capabilities.allowsBatchSelection, !capabilities.isHiddenApp {
-            entries.append(.separator)
-            entries.append(
-                capabilities.isBatchSelectionActive
-                    ? item(.finishBatchSelection, .finishBatchSelection, symbol: "checkmark.circle")
-                    : item(.startBatchSelection, .batchSelectApps, symbol: "checklist")
-            )
+        entries.append(.separator)
+        entries.append(plainItem(.getInfo, .getInfo))
+        entries.append(plainItem(.renameApp, .renameApp))
+
+        return entries
+    }
+
+    private static func buildMoveToEntries(
+        container: AppContextMenuAppContainer,
+        capabilities: AppContextMenuCapabilities
+    ) -> [AppContextMenuEntry] {
+        var sub: [AppContextMenuEntry] = []
+
+        var currentFolderID: String?
+        if case .folder(let id, _) = container {
+            currentFolderID = id
+            sub.append(verbatimItem(.removeFromFolder, "Move out of Folder"))
+            sub.append(.separator)
         }
 
-        if capabilities.canUseConfiguredUninstallTool {
-            entries.append(.separator)
-            entries.append(
-                item(
-                    .uninstallWithConfiguredTool,
-                    .uninstallWithConfiguredTool,
-                    symbol: "trash",
-                    role: .destructive
-                )
-            )
+        let totalPages = max(1, capabilities.pageCount)
+        for page in 0..<totalPages {
+            sub.append(verbatimItem(.moveToPage(page), "Page \(page + 1)"))
         }
-        return entries
+        sub.append(verbatimItem(.moveToNewPage, "New Page"))
+
+        let targetFolders = capabilities.moveFolderTargets.filter { $0.id != currentFolderID }
+        if !targetFolders.isEmpty {
+            sub.append(.separator)
+            for folder in targetFolders {
+                sub.append(verbatimItem(.moveToFolder(id: folder.id), folder.name))
+            }
+        }
+        return normalized(sub)
+    }
+
+    private static func plainItem(
+        _ action: AppContextMenuAction,
+        _ titleKey: AppContextMenuTitleKey,
+        role: AppContextMenuRole = .normal
+    ) -> AppContextMenuEntry {
+        .action(
+            AppContextMenuItem(
+                action: action,
+                title: .localized(titleKey),
+                symbolName: nil,
+                role: role
+            )
+        )
+    }
+
+    private static func verbatimItem(
+        _ action: AppContextMenuAction,
+        _ title: String,
+        role: AppContextMenuRole = .normal
+    ) -> AppContextMenuEntry {
+        .action(
+            AppContextMenuItem(
+                action: action,
+                title: .verbatim(title),
+                symbolName: nil,
+                role: role
+            )
+        )
     }
 
     private static func folderEntries(
@@ -296,8 +359,16 @@ public enum AppContextMenuRuntimeTarget<App, Folder> {
 extension AppContextMenuRuntimeTarget: Equatable where App: Equatable, Folder: Equatable {}
 
 public enum AppContextMenuRoute<App, Folder> {
+    case openApp(App)
     case showInLayout(App)
     case showInFinder(App)
+    case addAppToDock(App)
+    case moveToPage(App, fromFolderID: String?, page: Int)
+    case moveToNewPage(App, fromFolderID: String?)
+    case moveToFolder(App, fromFolderID: String?, folderID: String)
+    case removeFromFolder(App, folderID: String)
+    case getInfo(App)
+    case renameApp(App)
     case copyPath(App)
     case removeQuarantine(App)
     case hideApp(App)
@@ -319,8 +390,16 @@ public protocol AppContextMenuRouteHandling: AnyObject {
     associatedtype App
     associatedtype Folder
 
+    func openApp(_ app: App)
     func showInLayout(_ app: App)
     func showInFinder(_ app: App)
+    func addAppToDock(_ app: App)
+    func moveToPage(_ app: App, fromFolderID: String?, page: Int)
+    func moveToNewPage(_ app: App, fromFolderID: String?)
+    func moveToFolder(_ app: App, fromFolderID: String?, folderID: String)
+    func removeFromFolder(_ app: App, folderID: String)
+    func getInfo(_ app: App)
+    func renameApp(_ app: App)
     func copyPath(_ app: App)
     func removeQuarantine(_ app: App)
     func hideApp(_ app: App)
@@ -341,10 +420,27 @@ public enum AppContextMenuRouter {
         target: AppContextMenuRuntimeTarget<App, Folder>
     ) -> AppContextMenuRoute<App, Folder>? {
         switch (action, target) {
+        case (.openApp, .app(let app, _)):
+            return .openApp(app)
         case (.showInLayout, .app(let app, _)):
             return .showInLayout(app)
         case (.showInFinder, .app(let app, _)):
             return .showInFinder(app)
+        case (.addAppToDock, .app(let app, _)):
+            return .addAppToDock(app)
+        case (.moveToPage(let page), .app(let app, let folderID)):
+            return .moveToPage(app, fromFolderID: folderID, page: page)
+        case (.moveToNewPage, .app(let app, let folderID)):
+            return .moveToNewPage(app, fromFolderID: folderID)
+        case (.moveToFolder(let targetFolderID), .app(let app, let fromFolderID)):
+            return .moveToFolder(app, fromFolderID: fromFolderID, folderID: targetFolderID)
+        case (.removeFromFolder, .app(let app, let folderID)):
+            guard let folderID else { return nil }
+            return .removeFromFolder(app, folderID: folderID)
+        case (.getInfo, .app(let app, _)):
+            return .getInfo(app)
+        case (.renameApp, .app(let app, _)):
+            return .renameApp(app)
         case (.copyPath, .app(let app, _)):
             return .copyPath(app)
         case (.removeQuarantine, .app(let app, _)):
@@ -394,10 +490,26 @@ public enum AppContextMenuRouter {
         to handler: Handler
     ) {
         switch route {
+        case .openApp(let app):
+            handler.openApp(app)
         case .showInLayout(let app):
             handler.showInLayout(app)
         case .showInFinder(let app):
             handler.showInFinder(app)
+        case .addAppToDock(let app):
+            handler.addAppToDock(app)
+        case .moveToPage(let app, let fromFolderID, let page):
+            handler.moveToPage(app, fromFolderID: fromFolderID, page: page)
+        case .moveToNewPage(let app, let fromFolderID):
+            handler.moveToNewPage(app, fromFolderID: fromFolderID)
+        case .moveToFolder(let app, let fromFolderID, let folderID):
+            handler.moveToFolder(app, fromFolderID: fromFolderID, folderID: folderID)
+        case .removeFromFolder(let app, let folderID):
+            handler.removeFromFolder(app, folderID: folderID)
+        case .getInfo(let app):
+            handler.getInfo(app)
+        case .renameApp(let app):
+            handler.renameApp(app)
         case .copyPath(let app):
             handler.copyPath(app)
         case .removeQuarantine(let app):

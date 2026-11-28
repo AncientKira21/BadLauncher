@@ -46,7 +46,7 @@ struct FolderView: View {
     @State private var columnsCount: Int = 4
     private let gridPadding: CGFloat = 16
     private let titlePadding: CGFloat = 16
-    private let folderTitleHeight: CGFloat = 72
+    private let folderTitleHeight: CGFloat = 58
 
     private var visualApps: [AppInfo] {
         guard let dragging = draggingApp, let pending = pendingDropIndex else { return folder.apps }
@@ -62,7 +62,8 @@ struct FolderView: View {
     
     var body: some View {
         folderContent
-        .padding()
+        .padding(.horizontal, presentationState != nil ? 0 : 16)
+        .padding(.vertical, presentationState != nil ? 0 : 16)
         .modifier(FolderSurfaceModifier(isNativePresentation: presentationState != nil))
         .onTapGesture {
             // 当点击文件夹视图的非编辑区域时，如果正在编辑名称，则退出编辑模式
@@ -149,30 +150,17 @@ struct FolderView: View {
 
     @ViewBuilder
     private var folderContent: some View {
-        if shouldScrollFolderTitleWithContent {
+        VStack(spacing: 0) {
+            folderTitleSection
+                .frame(height: folderTitleHeight)
+
             GeometryReader { geo in
-                ZStack(alignment: .top) {
-                    appGridSection(geometry: geo)
-
-                    folderTitleSection
-                        .frame(height: folderTitleHeight)
-                        .offset(y: -min(folderVerticalScrollOffset, folderTitleHeight))
-                        .opacity(folderTitleOpacity)
-                        .allowsHitTesting(folderVerticalScrollOffset < folderTitleHeight || isEditingName)
-                }
+                appGridSection(geometry: geo)
             }
-        } else {
-            VStack(spacing: 0) {
-                folderTitleSection
-                    .frame(height: folderTitleHeight)
+            .clipShape(RoundedRectangle(cornerRadius: 38, style: .continuous))
 
-                GeometryReader { geo in
-                    appGridSection(geometry: geo)
-                }
-
-                if shouldShowFolderPageIndicator {
-                    folderPageIndicator
-                }
+            if shouldShowFolderPageIndicator {
+                folderPageIndicator
             }
         }
     }
@@ -188,8 +176,6 @@ struct FolderView: View {
                         .multilineTextAlignment(.center)
                         .font(.title)
                         .foregroundColor(labelColorOverride.map { Color(nsColor: $0) } ?? .primary)
-                        .shadow(color: .black.opacity(Double(labelShadow.opacity)),
-                            radius: labelShadow.radius, x: 0, y: labelShadow.offset)
                         .focused($isTextFieldFocused)
                         .padding()
                         .onSubmit {
@@ -209,11 +195,10 @@ struct FolderView: View {
                         )
                 } else {
                     Text(folder.name)
-                        .font(.title)
+                        .font(.system(size: 28, weight: .regular))
                         .foregroundColor(labelColorOverride.map { Color(nsColor: $0) } ?? .primary)
-                        .shadow(color: .black.opacity(Double(labelShadow.opacity)),
-                            radius: labelShadow.radius, x: 0, y: labelShadow.offset)
-                        .padding()
+                        .padding(.horizontal, 12)
+                        .padding(.bottom, 10)
                         .contentShape(Rectangle()) // 确保整个区域都可以点击
                         .onTapGesture(count: 2) {
                             startEditing()
@@ -279,8 +264,8 @@ struct FolderView: View {
         let baseAppHeight = computeAppHeight(containerHeight: geo.size.height, columns: columnsCount)
         let computedIcon = min(baseColumnWidth, baseAppHeight) * 0.75
         let iconSize: CGFloat = preferredIconSize ?? computedIcon
-        // 固定为 6 列（还原文件夹内部原布局）
-        let desiredColumns = 6
+        // 固定为 7 列（还原 macOS 原生文件夹布局）
+        let desiredColumns = 7
         // 使用自适应列数重新计算尺寸
         let recomputedColumnWidth = computeColumnWidth(containerWidth: geo.size.width, columns: desiredColumns)
         let recomputedAppHeight = computeAppHeight(containerHeight: geo.size.height, columns: desiredColumns)

@@ -34,6 +34,15 @@ private struct SwiftUIContextMenuContent: View {
                 Divider()
             case .action(let item), .quickLaunch(let item):
                 menuButton(for: item)
+            case .submenu(let title, let subEntries):
+                Menu(configuration.title(for: title)) {
+                    SwiftUIContextMenuContent(
+                        entries: subEntries,
+                        configuration: configuration,
+                        runtimeTarget: runtimeTarget,
+                        appStore: appStore
+                    )
+                }
             }
         }
     }
@@ -94,7 +103,9 @@ extension View {
             canShowInLayout: !appStore.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
             showQuarantineRemovalAction: appStore.showQuarantineRemovalAction,
             canUseConfiguredUninstallTool: appStore.uninstallToolAppURL != nil,
-            isHiddenApp: { appStore.hiddenAppPaths.contains($0.url.path) }
+            isHiddenApp: { appStore.hiddenAppPaths.contains($0.url.path) },
+            pageCount: { appStore.totalLayoutPages },
+            moveFolderTargets: { appStore.folders.map { AppContextMenuMoveFolderTarget(id: $0.id, name: $0.name) } }
         )
 
         if let app {
@@ -153,6 +164,17 @@ private func makeAppKitContextMenu(
         switch entry {
         case .separator:
             menu.addItem(.separator())
+        case .submenu(let subTitle, let subEntries):
+            let title = configuration.title(for: subTitle)
+            let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+            item.submenu = makeAppKitContextMenu(
+                entries: subEntries,
+                configuration: configuration,
+                runtimeTarget: runtimeTarget,
+                handlerTarget: handlerTarget,
+                action: action
+            )
+            menu.addItem(item)
         case .action(let descriptor), .quickLaunch(let descriptor):
             let title = configuration.title(for: descriptor.title)
             let item = NSMenuItem(title: title, action: action, keyEquivalent: "")

@@ -105,6 +105,9 @@ extension CAGridView {
         restoreMergePreviewAfterRebuild(previousCreationHighlight: previousCreationHighlight)
         animateFolderMergeNeighbors()
         startFolderDissolveIfReady()
+        if isJiggling {
+            updateJiggleAnimations()
+        }
         logIfMismatch("rebuildLayers")
     }
 
@@ -144,6 +147,11 @@ extension CAGridView {
         iconLayer.rasterizationScale = NSScreen.main?.backingScaleFactor ?? 2.0
         iconLayer.drawsAsynchronously = true
         iconLayer.shadowOpacity = 0
+
+        if case .app = item {
+            let deleteBadge = IconJiggleAnimation.makeDeleteBadgeLayer(scale: NSScreen.main?.backingScaleFactor ?? 2.0)
+            iconLayer.addSublayer(deleteBadge)
+        }
 
         containerLayer.addSublayer(iconLayer)
 
@@ -360,6 +368,19 @@ extension CAGridView {
                     let iconFrame = CGRect(x: iconX, y: iconY, width: actualIconSize, height: actualIconSize)
                     iconLayer.frame = iconFrame
 
+                    if let deleteBadge = iconLayer.sublayers?.first(where: { $0.name == IconJiggleAnimation.deleteBadgeName }) {
+                        IconJiggleAnimation.layoutDeleteBadge(deleteBadge, inIconSize: actualIconSize)
+                    }
+
+                    if let selectionHighlight = containerLayer.sublayers?.first(where: { $0.name == "selectionHighlight" }) {
+                        let plateSize = actualIconSize * 0.99
+                        selectionHighlight.frame = CGRect(x: iconFrame.midX - plateSize / 2,
+                                                          y: iconFrame.midY - plateSize / 2,
+                                                          width: plateSize,
+                                                          height: plateSize)
+                        selectionHighlight.cornerRadius = plateSize * 0.275
+                    }
+
                     if let checkboxLayer = containerLayer.sublayers?.first(where: { $0.name == "batchSelectionCheckbox" }) {
                         let checkboxSize = max(16, min(22, actualIconSize * 0.28))
                         let edgeInset = max(2.5, min(5.0, actualIconSize * 0.055))
@@ -567,6 +588,71 @@ extension CAGridView {
         syncFolderGlass()
         CATransaction.commit()
         logIfMismatch("layout")
+    }
+
+    func updateJiggleAnimations() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (pageIndex, pageLayers) in iconLayers.enumerated() {
+            for (localIndex, containerLayer) in pageLayers.enumerated() {
+                let globalIndex = pageIndex * itemsPerPage + localIndex
+                guard globalIndex < items.count else { continue }
+                let item = items[globalIndex]
+                let seed = pageIndex * 100 + localIndex + 1
+
+                if let iconLayer = containerLayer.sublayers?.first(where: { $0.name == "icon" }) {
+                    if isJiggling {
+                        IconJiggleAnimation.apply(to: iconLayer, seed: seed)
+                    } else {
+                        IconJiggleAnimation.remove(from: iconLayer)
+                    }
+
+                    if let deleteBadge = iconLayer.sublayers?.first(where: { $0.name == IconJiggleAnimation.deleteBadgeName }) {
+                        let shouldShow: Bool
+                        if isJiggling, case .app(let app) = item, AppStore.isAppUninstallable(app) {
+                            shouldShow = true
+                        } else {
+                            shouldShow = false
+                        }
+                        IconJiggleAnimation.setDeleteBadgeVisible(deleteBadge, visible: shouldShow, animated: animationsEnabled)
+                    }
+                }
+
+                if let glassLayer = containerLayer.sublayers?.first(where: { $0.name == "glass" }) {
+                    if isJiggling {
+                        IconJiggleAnimation.apply(to: glassLayer, seed: seed)
+                    } else {
+                        IconJiggleAnimation.remove(from: glassLayer)
+                    }
+                }
+            }
+        }
+        CATransaction.commit()
+        folderGlassOverlay?.setJiggling(isJiggling)
+    }
+
+    func deleteBadgeApp(at location: CGPoint) -> AppInfo? {
+        guard isJiggling else { return nil }
+        guard currentPage >= 0 && currentPage < iconLayers.count else { return nil }
+        let pageLayers = iconLayers[currentPage]
+
+        for (localIndex, containerLayer) in pageLayers.enumerated() {
+            let globalIndex = currentPage * itemsPerPage + localIndex
+            guard globalIndex < items.count, case .app(let app) = items[globalIndex] else { continue }
+            guard let iconLayer = containerLayer.sublayers?.first(where: { $0.name == "icon" }),
+                  let deleteBadge = iconLayer.sublayers?.first(where: { $0.name == IconJiggleAnimation.deleteBadgeName }),
+                  !deleteBadge.isHidden else { continue }
+
+            let badgeInView = deleteBadge.frame.offsetBy(
+                dx: scrollOffset + containerLayer.frame.minX + iconLayer.frame.minX,
+                dy: containerLayer.frame.minY + iconLayer.frame.minY
+            )
+            let hitRect = badgeInView.insetBy(dx: -8, dy: -8)
+            if hitRect.contains(location) {
+                return app
+            }
+        }
+        return nil
     }
 
 }

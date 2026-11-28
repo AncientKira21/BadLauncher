@@ -59,16 +59,23 @@ struct CAFolderGridViewRepresentable: NSViewRepresentable {
         view.reverseWheelVerticalDirection = appStore.reverseWheelVerticalDirection
         view.trackpadVerticalDirection = appStore.trackpadVerticalDirection
         view.verticalHeaderHeight = verticalHeaderHeight
+        view.isJiggling = appStore.isOptionJiggling
         view.contextMenuFolderID = folder.id
         let store = appStore
         let folderID = folder.id
         view.contextMenuConfiguration = AppContextMenuConfiguration(
             localize: { [weak store] key in store?.localized(key.localizationKey) ?? key.localizationKey.rawValue },
             showQuarantineRemovalAction: appStore.showQuarantineRemovalAction,
-            canUseConfiguredUninstallTool: appStore.uninstallToolAppURL != nil,
+            canUseConfiguredUninstallTool: true,
             folderQuickLaunchPinningEnabled: appStore.useCAGridRenderer && appStore.folderQuickLaunchEnabled,
             isOpenFolderAppPinned: { [weak store] app in
                 store?.isFolderQuickLaunchAppPinned(app, inFolderID: folderID) ?? false
+            },
+            pageCount: { [weak store] in
+                store?.totalLayoutPages ?? 1
+            },
+            moveFolderTargets: { [weak store] in
+                store?.folders.map { AppContextMenuMoveFolderTarget(id: $0.id, name: $0.name) } ?? []
             }
         )
     }
@@ -85,6 +92,12 @@ struct CAFolderGridViewRepresentable: NSViewRepresentable {
         view.onClose = {
             DispatchQueue.main.async {
                 onClose()
+            }
+        }
+        let storeRef = appStore
+        view.onDeleteBadgeClicked = { [weak storeRef] app in
+            DispatchQueue.main.async {
+                storeRef?.handleJiggleDeleteRequest(for: app)
             }
         }
         view.onPageStateChanged = { page, count in

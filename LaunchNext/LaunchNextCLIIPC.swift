@@ -168,7 +168,7 @@ final class LaunchNextCLIIPCServer {
 
     private let socketPath: String
     private let commandHandler: CommandHandler
-    private let queue = DispatchQueue(label: "io.roversx.launchnext.cli.ipc")
+    private let queue = DispatchQueue(label: "com.ancientkira.badlauncher.cli.ipc")
 
     private var listeningFD: Int32 = -1
     private var acceptSource: DispatchSourceRead?

@@ -1284,7 +1284,7 @@ final class BackgroundImageController: ObservableObject {
             return nil
         }
         return caches
-            .appendingPathComponent("com.roversx.launchnext", isDirectory: true)
+            .appendingPathComponent("com.ancientkira.badlauncher", isDirectory: true)
             .appendingPathComponent("WallpaperSnapshots", isDirectory: true)
     }
 

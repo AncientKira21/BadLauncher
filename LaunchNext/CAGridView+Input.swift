@@ -193,8 +193,8 @@ extension CAGridView {
 
             // 根据滑动距离和速度确定目标页面
             let velocity = (abs(deltaX) > abs(deltaY) ? deltaX : verticalDelta) * sensitivityScale
-            let threshold = (bounds.width + pageSpacing) * 0.15  // 15% 即可触发翻页
-            let velocityThreshold: CGFloat = 30
+            let threshold = (bounds.width + pageSpacing) * 0.10  // 10% 即可轻松触发翻页
+            let velocityThreshold: CGFloat = 18
             var targetPage = currentPage
 
             // 根据累计滑动方向决定翻页
@@ -272,6 +272,11 @@ extension CAGridView {
 
         let location = convert(event.locationInWindow, from: nil)
         // print("🖱️ [CAGrid] mouseDown at \(location)")
+
+        if let appToDelete = deleteBadgeApp(at: location) {
+            onDeleteBadgeClicked?(appToDelete)
+            return
+        }
 
         if let (item, index) = itemAt(location) {
             // print("🖱️ [CAGrid] Hit item: \(item.name) at index \(index)")
@@ -1112,18 +1117,10 @@ extension CAGridView {
     }
 
     func currentFolderGlassStyle() -> (background: NSColor, border: NSColor, shadowOpacity: Float, shadowRadius: CGFloat, shadowOffset: CGSize) {
-        let match = effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
-        if match == .darkAqua {
-            return (NSColor.white.withAlphaComponent(0.08),
-                    NSColor.white.withAlphaComponent(0.2),
-                    0.15,
-                    3,
-                    CGSize(width: 0, height: -1))
-        }
-        return (NSColor.white.withAlphaComponent(0.7),
-                NSColor.white.withAlphaComponent(0.75),
-                0.2,
-                4,
+        return (NSColor(white: 0.0, alpha: 0.14),
+                NSColor(white: 1.0, alpha: 0.22),
+                0.15,
+                3,
                 CGSize(width: 0, height: -1))
     }
 
@@ -1137,29 +1134,29 @@ extension CAGridView {
 
         let pressScale: CGFloat = (pressedIndex == index && activePressEffectEnabled) ? CGFloat(activePressScale) : 1.0
 
-        let selectionScale: CGFloat = 1.2
+        let isSelected = (selectedIndex == index)
         var iconScale: CGFloat = 1.0
         if dropTargetIndex == index {
             // Creating a folder expands only its temporary backplate.
             iconScale = containerLayer.sublayers?.contains(where: { $0.name == "creationGlass" }) == true ? 1 : 1.1
-        } else if selectedIndex == index {
-            iconScale = selectionScale
         } else if hoverMagnificationEnabled, hoveredIndex == index {
             iconScale = hoverMagnificationScale
         }
 
         let iconLayer = containerLayer.sublayers?.first(where: { $0.name == "icon" })
         let glassLayer = containerLayer.sublayers?.first(where: { $0.name == "glass" })
+        let existingHighlight = containerLayer.sublayers?.first(where: { $0.name == "selectionHighlight" })
+        let highlightChanged = isSelected != ((existingHighlight?.opacity ?? 0) > 0.5)
         let containerTransform = CATransform3DMakeScale(pressScale, pressScale, 1.0)
         let iconTransform = CATransform3DMakeScale(iconScale, iconScale, 1.0)
         let containerChanged = !CATransform3DEqualToTransform(containerLayer.transform, containerTransform)
         let iconChanged = iconLayer.map { !CATransform3DEqualToTransform($0.transform, iconTransform) } ?? false
         let glassChanged = glassLayer.map { !CATransform3DEqualToTransform($0.transform, iconTransform) } ?? false
-        guard containerChanged || iconChanged || glassChanged else { return }
+        guard containerChanged || iconChanged || glassChanged || highlightChanged else { return }
         // Ordinary app hover/press/selection cannot move native folder glass.
         // Only an actual folder geometry change needs to extend its sampling.
         defer {
-            if glassLayer != nil, usesLiquidGlassFolders {
+            if glassLayer != nil, usesLiquidGlassFolders, (containerChanged || iconChanged || glassChanged) {
                 if animated { animateFolderGlass() } else { syncFolderGlass() }
             }
         }
@@ -1171,6 +1168,35 @@ extension CAGridView {
 
         if let iconLayer {
             iconLayer.transform = iconTransform
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            if isSelected {
+                let plate: CALayer
+                if let existingHighlight {
+                    plate = existingHighlight
+                } else {
+                    let created = CALayer()
+                    created.name = "selectionHighlight"
+                    created.cornerCurve = .continuous
+                    created.backgroundColor = NSColor(white: 0.0, alpha: 0.32).cgColor
+                    created.borderWidth = 0
+                    created.opacity = 0
+                    containerLayer.insertSublayer(created, at: 0)
+                    plate = created
+                }
+                let plateSize = iconLayer.bounds.width * 0.99
+                let iconCenterX = iconLayer.position.x
+                let iconCenterY = iconLayer.position.y
+                plate.frame = CGRect(x: iconCenterX - plateSize / 2,
+                                     y: iconCenterY - plateSize / 2,
+                                     width: plateSize,
+                                     height: plateSize)
+                plate.cornerRadius = plateSize * 0.275
+                plate.opacity = 1.0
+            } else if let existingHighlight {
+                existingHighlight.opacity = 0.0
+            }
+            CATransaction.commit()
         }
         if let glassLayer {
             glassLayer.transform = iconTransform

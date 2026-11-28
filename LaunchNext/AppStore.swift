@@ -119,6 +119,76 @@ final class AppStore: ObservableObject {
         }
     }
 
+    enum SearchBarStyle: String, CaseIterable, Identifiable {
+        case classicMacOS
+        case classicLaunchpad
+        case launchOS
+
+        var id: String { rawValue }
+
+        var displayName: String {
+            switch self {
+            case .classicMacOS: return "Classic Liquid Glass"
+            case .classicLaunchpad: return "Classic Launchpad"
+            case .launchOS: return "LaunchOS"
+            }
+        }
+    }
+
+    enum ReturnToMainPageDelay: String, CaseIterable, Identifiable {
+        case immediately
+        case after5Minutes
+        case never
+
+        var id: String { rawValue }
+
+        var displayName: String {
+            switch self {
+            case .immediately: return "Immediately"
+            case .after5Minutes: return "After 5 minutes"
+            case .never: return "Never"
+            }
+        }
+    }
+
+    enum GridSortMode: String, CaseIterable, Identifiable {
+        case custom
+        case nameAscending
+        case nameDescending
+
+        var id: String { rawValue }
+
+        var displayName: String {
+            switch self {
+            case .custom: return "Custom"
+            case .nameAscending: return "Name (A-Z)"
+            case .nameDescending: return "Name (Z-A)"
+            }
+        }
+    }
+
+    enum DefaultAppIconOption: String, CaseIterable, Identifiable {
+        case apps
+        case launchpad
+        case launchpadMacOS27
+
+        var id: String { rawValue }
+
+        var displayName: String {
+            switch self {
+            case .apps: return "Apps"
+            case .launchpad: return "Launchpad"
+            case .launchpadMacOS27: return "Launchpad 10.15"
+            }
+        }
+    }
+
+    struct SavedCustomAppIcon: Identifiable, Equatable {
+        let id: String
+        let name: String
+        let fileURL: URL
+    }
+
     enum TrackpadVerticalDirection: String, CaseIterable, Identifiable {
         case natural
         case reversed
@@ -391,6 +461,17 @@ final class AppStore: ObservableObject {
     static let hideMenuBarKey = "hideMenuBar"
     static let useCAGridRendererKey = "useCAGridRenderer"
     static let folderLayoutModeKey = "folderLayoutMode"
+    static let searchBarStyleKey = "searchBarStyle"
+    static let keepLaunchpadVisibleDuringPromptsKey = "keepLaunchpadVisibleDuringPrompts"
+    static let clickEmptySpaceToCloseKey = "clickEmptySpaceToClose"
+    static let returnToMainPageDelayKey = "returnToMainPageDelay"
+    static let gridSortModeKey = "gridSortMode"
+    static let wallpaperBlurIntensityKey = "wallpaperBlurIntensity"
+    static let optionHoldToUninstallEnabledKey = "optionHoldToUninstallEnabled"
+    static let optionHoldInstantShakeKey = "optionHoldInstantShake"
+    static let closeOnFocusLossKey = "closeOnFocusLoss"
+    static let defaultAppIconOptionKey = "defaultAppIconOption"
+    static let selectedCustomIconIDKey = "selectedCustomIconID"
     static let windowOpenAnimationKey = "windowOpenAnimationEnabled"
     static let windowShadowEnabledKey = "windowShadowEnabled"
     static let compactWindowMaxWidthKey = "compactWindowMaxWidth"
@@ -505,7 +586,7 @@ final class AppStore: ObservableObject {
            let style = BackgroundStyle(rawValue: raw) {
             return style
         }
-        return .glass
+        return .blur
     }
 
     private static func loadFolderLayoutMode(from defaults: UserDefaults = .standard,
@@ -514,13 +595,15 @@ final class AppStore: ObservableObject {
            let mode = FolderLayoutMode(rawValue: raw) {
             return mode
         }
-        let existingInstall = isExistingInstall ?? (
-            defaults.object(forKey: onboardingVersionKey) != nil ||
-            defaults.object(forKey: useCAGridRendererKey) != nil ||
-            defaults.object(forKey: "isFullscreenMode") != nil ||
-            defaults.object(forKey: gridColumnsKey) != nil
-        )
-        return existingInstall ? .vertical : .paged
+        return .vertical
+    }
+
+    private static func loadSearchBarStyle(from defaults: UserDefaults = .standard) -> SearchBarStyle {
+        if let raw = defaults.string(forKey: searchBarStyleKey),
+           let style = SearchBarStyle(rawValue: raw) {
+            return style
+        }
+        return .classicMacOS
     }
 
     private static let defaultBackgroundMaskOpacity: Double = 0.1
@@ -558,10 +641,10 @@ final class AppStore: ObservableObject {
     private static let maxRowSpacing: Double = 40
     private static let defaultGridColumnsPerPage = 7
     private static let defaultGridRowsPerPage = 5
-    private static let defaultColumnSpacing: Double = 20
-    private static let defaultRowSpacing: Double = 14
-    private static let defaultIconScale: Double = 0.95
-    private static let defaultIconLabelFontSize: Double = 11.0
+    private static let defaultColumnSpacing: Double = 22
+    private static let defaultRowSpacing: Double = 16
+    private static let defaultIconScale: Double = 0.78
+    private static let defaultIconLabelFontSize: Double = 13.0
     static let defaultScrollSensitivity: Double = 0.2
     static var gridColumnRange: ClosedRange<Int> { minColumnsPerPage...maxColumnsPerPage }
     static var gridRowRange: ClosedRange<Int> { minRowsPerPage...maxRowsPerPage }
@@ -590,8 +673,8 @@ final class AppStore: ObservableObject {
     private static let defaultLaunchpadOpenSound = "Submarine"
     private static let defaultLaunchpadCloseSound = "Glass"
     private static let defaultNavigationSound = "Tink"
-    fileprivate static let updateNotificationCategoryIdentifier = "launchnext.update.category"
-    fileprivate static let updateNotificationDownloadActionIdentifier = "launchnext.update.download"
+    fileprivate static let updateNotificationCategoryIdentifier = "badlauncher.update.category"
+    fileprivate static let updateNotificationDownloadActionIdentifier = "badlauncher.update.download"
     private var hasConfiguredUpdateNotifications = false
 
     private var lastUpdateCheck: Date? {
@@ -760,7 +843,7 @@ final class AppStore: ObservableObject {
     }
 
     @Published var backgroundImageEnabled: Bool = {
-        UserDefaults.standard.object(forKey: AppStore.backgroundImageEnabledKey) as? Bool ?? false
+        UserDefaults.standard.object(forKey: AppStore.backgroundImageEnabledKey) as? Bool ?? true
     }() {
         didSet {
             guard backgroundImageEnabled != oldValue else { return }
@@ -891,6 +974,7 @@ final class AppStore: ObservableObject {
             Self.folderPreviewHighResKey: enableHighResFolderPreviews,
             Self.folderQuickLaunchEnabledKey: folderQuickLaunchEnabled,
             Self.folderLayoutModeKey: folderLayoutMode.rawValue,
+            Self.searchBarStyleKey: searchBarStyle.rawValue,
             "pageIndicatorOffset": pageIndicatorOffset,
             Self.pageIndicatorTopPaddingKey: pageIndicatorTopPadding,
             Self.pageIndicatorPerDisplayEnabledKey: pageIndicatorPerDisplayEnabled,
@@ -945,9 +1029,9 @@ final class AppStore: ObservableObject {
 
     private static func writeDefaultAppearancePreferences(to defaults: UserDefaults) {
         defaults.set(SidebarIconPreset.large.rawValue, forKey: Self.sidebarIconPresetKey)
-        defaults.set(AppearancePreference.system.rawValue, forKey: "appearancePreference")
-        defaults.set(BackgroundStyle.glass.rawValue, forKey: Self.backgroundStyleKey)
-        defaults.set(false, forKey: Self.backgroundImageEnabledKey)
+        defaults.set(AppearancePreference.dark.rawValue, forKey: "appearancePreference")
+        defaults.set(BackgroundStyle.blur.rawValue, forKey: Self.backgroundStyleKey)
+        defaults.set(true, forKey: Self.backgroundImageEnabledKey)
         defaults.set(BackgroundImageSource.desktopPreview.rawValue, forKey: Self.backgroundImageSourceKey)
         defaults.set("", forKey: Self.customBackgroundImagePathKey)
         defaults.set(false, forKey: Self.backgroundMaskEnabledKey)
@@ -957,10 +1041,19 @@ final class AppStore: ObservableObject {
         defaults.set(true, forKey: "showLabels")
         defaults.set(true, forKey: Self.folderPreviewHighResKey)
         defaults.set(false, forKey: Self.folderQuickLaunchEnabledKey)
-        defaults.set(FolderLayoutMode.paged.rawValue, forKey: Self.folderLayoutModeKey)
+        defaults.set(FolderLayoutMode.vertical.rawValue, forKey: Self.folderLayoutModeKey)
+        defaults.set(SearchBarStyle.classicMacOS.rawValue, forKey: Self.searchBarStyleKey)
+        defaults.set(true, forKey: Self.keepLaunchpadVisibleDuringPromptsKey)
+        defaults.set(true, forKey: Self.clickEmptySpaceToCloseKey)
+        defaults.set(ReturnToMainPageDelay.after5Minutes.rawValue, forKey: Self.returnToMainPageDelayKey)
+        defaults.set(GridSortMode.custom.rawValue, forKey: Self.gridSortModeKey)
+        defaults.set(0.78, forKey: Self.wallpaperBlurIntensityKey)
+        defaults.set(true, forKey: Self.optionHoldToUninstallEnabledKey)
+        defaults.set(true, forKey: Self.optionHoldInstantShakeKey)
+        defaults.set(true, forKey: Self.closeOnFocusLossKey)
         defaults.set(false, forKey: "hideDock")
-        defaults.set(false, forKey: Self.hideMenuBarKey)
-        defaults.set(0.8, forKey: "scrollSensitivity")
+        defaults.set(true, forKey: Self.hideMenuBarKey)
+        defaults.set(0.65, forKey: "scrollSensitivity")
         defaults.set(Self.defaultGridColumnsPerPage, forKey: Self.gridColumnsKey)
         defaults.set(Self.defaultGridRowsPerPage, forKey: Self.gridRowsKey)
         defaults.set(Self.defaultColumnSpacing, forKey: Self.columnSpacingKey)
@@ -970,7 +1063,7 @@ final class AppStore: ObservableObject {
         defaults.set(false, forKey: Self.hoverMagnificationKey)
         defaults.set(Self.defaultHoverMagnificationScale, forKey: Self.hoverMagnificationScaleKey)
         defaults.set(false, forKey: Self.activePressEffectKey)
-        defaults.set(false, forKey: Self.followScrollPagingKey)
+        defaults.set(true, forKey: Self.followScrollPagingKey)
         defaults.set(false, forKey: Self.reverseWheelPagingKey)
         defaults.set(false, forKey: Self.reverseWheelVerticalKey)
         defaults.set(TrackpadVerticalDirection.natural.rawValue, forKey: Self.trackpadVerticalDirectionKey)
@@ -1013,11 +1106,11 @@ final class AppStore: ObservableObject {
            let preference = AppearancePreference(rawValue: raw) {
             appearancePreference = preference
         } else {
-            appearancePreference = .system
+            appearancePreference = .dark
         }
 
         launchpadBackgroundStyle = Self.loadBackgroundStyle()
-        backgroundImageEnabled = defaults.object(forKey: Self.backgroundImageEnabledKey) as? Bool ?? false
+        backgroundImageEnabled = defaults.object(forKey: Self.backgroundImageEnabledKey) as? Bool ?? true
         if let raw = defaults.string(forKey: Self.backgroundImageSourceKey),
            let source = BackgroundImageSource(rawValue: raw) {
             backgroundImageSource = source
@@ -1035,9 +1128,18 @@ final class AppStore: ObservableObject {
         enableHighResFolderPreviews = defaults.object(forKey: Self.folderPreviewHighResKey) as? Bool ?? true
         folderQuickLaunchEnabled = defaults.object(forKey: Self.folderQuickLaunchEnabledKey) as? Bool ?? false
         folderLayoutMode = Self.loadFolderLayoutMode(from: defaults, isExistingInstall: nil)
+        searchBarStyle = Self.loadSearchBarStyle(from: defaults)
+        keepLaunchpadVisibleDuringPrompts = defaults.object(forKey: Self.keepLaunchpadVisibleDuringPromptsKey) as? Bool ?? true
+        clickEmptySpaceToClose = defaults.object(forKey: Self.clickEmptySpaceToCloseKey) as? Bool ?? true
+        returnToMainPageDelay = ReturnToMainPageDelay(rawValue: defaults.string(forKey: Self.returnToMainPageDelayKey) ?? "") ?? .after5Minutes
+        gridSortMode = GridSortMode(rawValue: defaults.string(forKey: Self.gridSortModeKey) ?? "") ?? .custom
+        wallpaperBlurIntensity = defaults.object(forKey: Self.wallpaperBlurIntensityKey) as? Double ?? 0.78
+        optionHoldToUninstallEnabled = defaults.object(forKey: Self.optionHoldToUninstallEnabledKey) as? Bool ?? true
+        optionHoldInstantShake = defaults.object(forKey: Self.optionHoldInstantShakeKey) as? Bool ?? true
+        closeOnFocusLoss = defaults.object(forKey: Self.closeOnFocusLossKey) as? Bool ?? true
         hideDock = defaults.object(forKey: "hideDock") as? Bool ?? false
-        hideMenuBar = defaults.object(forKey: Self.hideMenuBarKey) as? Bool ?? false
-        scrollSensitivity = defaults.object(forKey: "scrollSensitivity") as? Double ?? 0.8
+        hideMenuBar = defaults.object(forKey: Self.hideMenuBarKey) as? Bool ?? true
+        scrollSensitivity = defaults.object(forKey: "scrollSensitivity") as? Double ?? 0.65
         gridColumnsPerPage = Self.clampColumns(defaults.object(forKey: Self.gridColumnsKey) as? Int ?? Self.defaultGridColumnsPerPage)
         gridRowsPerPage = Self.clampRows(defaults.object(forKey: Self.gridRowsKey) as? Int ?? Self.defaultGridRowsPerPage)
         iconColumnSpacing = Self.clampColumnSpacing(defaults.object(forKey: Self.columnSpacingKey) as? Double ?? Self.defaultColumnSpacing)
@@ -1047,7 +1149,7 @@ final class AppStore: ObservableObject {
         enableHoverMagnification = defaults.object(forKey: Self.hoverMagnificationKey) as? Bool ?? false
         hoverMagnificationScale = defaults.object(forKey: Self.hoverMagnificationScaleKey) as? Double ?? Self.defaultHoverMagnificationScale
         enableActivePressEffect = defaults.object(forKey: Self.activePressEffectKey) as? Bool ?? false
-        followScrollPagingEnabled = defaults.object(forKey: Self.followScrollPagingKey) as? Bool ?? false
+        followScrollPagingEnabled = defaults.object(forKey: Self.followScrollPagingKey) as? Bool ?? true
         reverseWheelPagingDirection = defaults.object(forKey: Self.reverseWheelPagingKey) as? Bool ?? false
         reverseWheelVerticalDirection = defaults.object(forKey: Self.reverseWheelVerticalKey) as? Bool ?? false
         trackpadVerticalDirection = defaults.string(forKey: Self.trackpadVerticalDirectionKey)
@@ -1109,10 +1211,10 @@ final class AppStore: ObservableObject {
         )
 
         globalHotKey = Self.loadHotKeyConfiguration()
-        gestureEnabled = UserDefaults.standard.object(forKey: Self.gestureEnabledKey) as? Bool ?? false
-        gestureCloseOnPinchOut = UserDefaults.standard.object(forKey: Self.gestureCloseOnPinchOutKey) as? Bool ?? false
+        gestureEnabled = UserDefaults.standard.object(forKey: Self.gestureEnabledKey) as? Bool ?? true
+        gestureCloseOnPinchOut = UserDefaults.standard.object(forKey: Self.gestureCloseOnPinchOutKey) as? Bool ?? true
         gestureTapAction = GestureTapAction(rawValue: UserDefaults.standard.string(forKey: Self.gestureTapActionKey) ?? "") ?? .off
-        gestureFingerCount = GestureFingerCount(rawValue: UserDefaults.standard.integer(forKey: Self.gestureFingerCountKey)) ?? .four
+        gestureFingerCount = GestureFingerCount(rawValue: UserDefaults.standard.integer(forKey: Self.gestureFingerCountKey)) ?? .five
         gestureDeviceSelectionMode = GestureDeviceSelectionMode(rawValue: UserDefaults.standard.string(forKey: Self.gestureDeviceSelectionModeKey) ?? "") ?? .automatic
         gestureSelectedDeviceIDs = Array(Set(UserDefaults.standard.stringArray(forKey: Self.gestureSelectedDeviceIDsKey) ?? [])).sorted()
         gestureShowAllInputDevices = UserDefaults.standard.object(forKey: Self.gestureShowAllInputDevicesKey) as? Bool ?? false
@@ -1152,8 +1254,135 @@ final class AppStore: ObservableObject {
     }
 
     @Published var isSetting = false
+    @Published var requestedSettingsSectionRawValue: String? = nil
+    @Published var isOptionJiggling = false
+    @Published var isPresentingUninstallPrompt = false
+    @Published var keepLaunchpadVisibleDuringPrompts: Bool = {
+        if UserDefaults.standard.object(forKey: AppStore.keepLaunchpadVisibleDuringPromptsKey) == nil { return true }
+        return UserDefaults.standard.bool(forKey: AppStore.keepLaunchpadVisibleDuringPromptsKey)
+    }() {
+        didSet {
+            guard keepLaunchpadVisibleDuringPrompts != oldValue else { return }
+            UserDefaults.standard.set(keepLaunchpadVisibleDuringPrompts, forKey: Self.keepLaunchpadVisibleDuringPromptsKey)
+        }
+    }
+
+    @Published var clickEmptySpaceToClose: Bool = {
+        if UserDefaults.standard.object(forKey: AppStore.clickEmptySpaceToCloseKey) == nil { return true }
+        return UserDefaults.standard.bool(forKey: AppStore.clickEmptySpaceToCloseKey)
+    }() {
+        didSet {
+            guard clickEmptySpaceToClose != oldValue else { return }
+            UserDefaults.standard.set(clickEmptySpaceToClose, forKey: Self.clickEmptySpaceToCloseKey)
+        }
+    }
+
+    @Published var returnToMainPageDelay: ReturnToMainPageDelay = {
+        if let raw = UserDefaults.standard.string(forKey: AppStore.returnToMainPageDelayKey),
+           let mode = ReturnToMainPageDelay(rawValue: raw) {
+            return mode
+        }
+        return .after5Minutes
+    }() {
+        didSet {
+            guard returnToMainPageDelay != oldValue else { return }
+            UserDefaults.standard.set(returnToMainPageDelay.rawValue, forKey: Self.returnToMainPageDelayKey)
+        }
+    }
+
+    @Published var gridSortMode: GridSortMode = {
+        if let raw = UserDefaults.standard.string(forKey: AppStore.gridSortModeKey),
+           let mode = GridSortMode(rawValue: raw) {
+            return mode
+        }
+        return .custom
+    }() {
+        didSet {
+            guard gridSortMode != oldValue else { return }
+            UserDefaults.standard.set(gridSortMode.rawValue, forKey: Self.gridSortModeKey)
+            if gridSortMode != .custom {
+                applyGridSortMode(gridSortMode)
+            }
+        }
+    }
+
+    @Published var wallpaperBlurIntensity: Double = {
+        if UserDefaults.standard.object(forKey: AppStore.wallpaperBlurIntensityKey) == nil { return 0.78 }
+        return max(0.0, min(1.0, UserDefaults.standard.double(forKey: AppStore.wallpaperBlurIntensityKey)))
+    }() {
+        didSet {
+            let clamped = max(0.0, min(1.0, wallpaperBlurIntensity))
+            if clamped != wallpaperBlurIntensity {
+                wallpaperBlurIntensity = clamped
+                return
+            }
+            guard wallpaperBlurIntensity != oldValue else { return }
+            UserDefaults.standard.set(wallpaperBlurIntensity, forKey: Self.wallpaperBlurIntensityKey)
+        }
+    }
+
+    @Published var optionHoldToUninstallEnabled: Bool = {
+        if UserDefaults.standard.object(forKey: AppStore.optionHoldToUninstallEnabledKey) == nil { return true }
+        return UserDefaults.standard.bool(forKey: AppStore.optionHoldToUninstallEnabledKey)
+    }() {
+        didSet {
+            guard optionHoldToUninstallEnabled != oldValue else { return }
+            UserDefaults.standard.set(optionHoldToUninstallEnabled, forKey: Self.optionHoldToUninstallEnabledKey)
+            if !optionHoldToUninstallEnabled {
+                isOptionJiggling = false
+            }
+        }
+    }
+
+    @Published var optionHoldInstantShake: Bool = {
+        if UserDefaults.standard.object(forKey: AppStore.optionHoldInstantShakeKey) == nil { return true }
+        return UserDefaults.standard.bool(forKey: AppStore.optionHoldInstantShakeKey)
+    }() {
+        didSet {
+            guard optionHoldInstantShake != oldValue else { return }
+            UserDefaults.standard.set(optionHoldInstantShake, forKey: Self.optionHoldInstantShakeKey)
+        }
+    }
+
+    @Published var closeOnFocusLoss: Bool = {
+        if UserDefaults.standard.object(forKey: AppStore.closeOnFocusLossKey) == nil { return true }
+        return UserDefaults.standard.bool(forKey: AppStore.closeOnFocusLossKey)
+    }() {
+        didSet {
+            guard closeOnFocusLoss != oldValue else { return }
+            UserDefaults.standard.set(closeOnFocusLoss, forKey: Self.closeOnFocusLossKey)
+        }
+    }
+
+    @Published var defaultAppIconOption: DefaultAppIconOption = {
+        if let raw = UserDefaults.standard.string(forKey: AppStore.defaultAppIconOptionKey),
+           let option = DefaultAppIconOption(rawValue: raw) {
+            return option
+        }
+        return .apps
+    }() {
+        didSet {
+            guard defaultAppIconOption != oldValue else { return }
+            UserDefaults.standard.set(defaultAppIconOption.rawValue, forKey: Self.defaultAppIconOptionKey)
+        }
+    }
+
+    @Published var savedCustomIcons: [SavedCustomAppIcon] = []
+    @Published var selectedCustomIconID: String? = UserDefaults.standard.string(forKey: AppStore.selectedCustomIconIDKey) {
+        didSet {
+            guard selectedCustomIconID != oldValue else { return }
+            if let id = selectedCustomIconID {
+                UserDefaults.standard.set(id, forKey: Self.selectedCustomIconIDKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: Self.selectedCustomIconIDKey)
+            }
+        }
+    }
+
+    private var lastWindowHiddenAt: Date?
     @Published var isInitialLoading = true
     @Published var shouldShowOnboarding: Bool = false
+    @Published var isSimulatingOnboarding: Bool = false
     @Published var currentPage = 0 {
         didSet {
             if currentPage < 0 { currentPage = 0; return }
@@ -1578,6 +1807,13 @@ final class AppStore: ObservableObject {
         }
     }
 
+    @Published var searchBarStyle: SearchBarStyle = AppStore.loadSearchBarStyle() {
+        didSet {
+            guard searchBarStyle != oldValue else { return }
+            UserDefaults.standard.set(searchBarStyle.rawValue, forKey: Self.searchBarStyleKey)
+        }
+    }
+
     @Published var hideDock: Bool = {
         if UserDefaults.standard.object(forKey: "hideDock") == nil { return false }
         return UserDefaults.standard.bool(forKey: "hideDock")
@@ -1589,7 +1825,7 @@ final class AppStore: ObservableObject {
     }
 
     @Published var hideMenuBar: Bool = {
-        if UserDefaults.standard.object(forKey: AppStore.hideMenuBarKey) == nil { return false }
+        if UserDefaults.standard.object(forKey: AppStore.hideMenuBarKey) == nil { return true }
         return UserDefaults.standard.bool(forKey: AppStore.hideMenuBarKey)
     }() {
         didSet {
@@ -1731,7 +1967,7 @@ final class AppStore: ObservableObject {
     }
 
     @Published var followScrollPagingEnabled: Bool = {
-        if UserDefaults.standard.object(forKey: AppStore.followScrollPagingKey) == nil { return false }
+        if UserDefaults.standard.object(forKey: AppStore.followScrollPagingKey) == nil { return true }
         return UserDefaults.standard.bool(forKey: AppStore.followScrollPagingKey)
     }() {
         didSet { UserDefaults.standard.set(followScrollPagingEnabled, forKey: Self.followScrollPagingKey) }
@@ -2124,7 +2360,7 @@ final class AppStore: ObservableObject {
            let pref = AppearancePreference(rawValue: raw) {
             return pref
         }
-        return .system
+        return .dark
     }() {
         didSet {
             guard oldValue != appearancePreference else { return }
@@ -2281,7 +2517,7 @@ final class AppStore: ObservableObject {
     @Published var gestureEnabled: Bool = {
         let defaults = UserDefaults.standard
         if defaults.object(forKey: AppStore.gestureEnabledKey) == nil {
-            defaults.set(false, forKey: AppStore.gestureEnabledKey)
+            defaults.set(true, forKey: AppStore.gestureEnabledKey)
         }
         return defaults.bool(forKey: AppStore.gestureEnabledKey)
     }() {
@@ -2294,7 +2530,7 @@ final class AppStore: ObservableObject {
     @Published var gestureCloseOnPinchOut: Bool = {
         let defaults = UserDefaults.standard
         if defaults.object(forKey: AppStore.gestureCloseOnPinchOutKey) == nil {
-            defaults.set(false, forKey: AppStore.gestureCloseOnPinchOutKey)
+            defaults.set(true, forKey: AppStore.gestureCloseOnPinchOutKey)
         }
         return defaults.bool(forKey: AppStore.gestureCloseOnPinchOutKey)
     }() {
@@ -2326,8 +2562,8 @@ final class AppStore: ObservableObject {
         let defaults = UserDefaults.standard
         guard let rawValue = defaults.object(forKey: AppStore.gestureFingerCountKey) as? Int,
               let count = GestureFingerCount(rawValue: rawValue) else {
-            defaults.set(GestureFingerCount.four.rawValue, forKey: AppStore.gestureFingerCountKey)
-            return .four
+            defaults.set(GestureFingerCount.five.rawValue, forKey: AppStore.gestureFingerCountKey)
+            return .five
         }
         return count
     }() {
@@ -3050,13 +3286,13 @@ final class AppStore: ObservableObject {
             defaults.set(false, forKey: Self.hotCornerToggleWhenOpenKey)
         }
         if defaults.object(forKey: Self.hideMenuBarKey) == nil {
-            defaults.set(false, forKey: Self.hideMenuBarKey)
+            defaults.set(true, forKey: Self.hideMenuBarKey)
         }
         if defaults.object(forKey: Self.gestureEnabledKey) == nil {
-            defaults.set(false, forKey: Self.gestureEnabledKey)
+            defaults.set(true, forKey: Self.gestureEnabledKey)
         }
         if defaults.object(forKey: Self.gestureCloseOnPinchOutKey) == nil {
-            defaults.set(false, forKey: Self.gestureCloseOnPinchOutKey)
+            defaults.set(true, forKey: Self.gestureCloseOnPinchOutKey)
         }
         // Keep a one-time migration path from the older tap booleans so users
         // do not lose settings if gesture support remains enabled.
@@ -3067,7 +3303,7 @@ final class AppStore: ObservableObject {
             defaults.set(migratedAction.rawValue, forKey: Self.gestureTapActionKey)
         }
         if defaults.object(forKey: Self.gestureFingerCountKey) == nil {
-            defaults.set(GestureFingerCount.four.rawValue, forKey: Self.gestureFingerCountKey)
+            defaults.set(GestureFingerCount.five.rawValue, forKey: Self.gestureFingerCountKey)
         }
         if defaults.object(forKey: Self.gestureDeviceSelectionModeKey) == nil {
             defaults.set(GestureDeviceSelectionMode.automatic.rawValue, forKey: Self.gestureDeviceSelectionModeKey)
@@ -3109,7 +3345,7 @@ final class AppStore: ObservableObject {
             Self.persistBackgroundMaskColor(Self.defaultBackgroundMaskColor, forKey: Self.backgroundMaskDarkKey)
         }
         if UserDefaults.standard.object(forKey: "iconLabelFontSize") == nil {
-            UserDefaults.standard.set(11.0, forKey: "iconLabelFontSize")
+            UserDefaults.standard.set(Self.defaultIconLabelFontSize, forKey: "iconLabelFontSize")
         }
         if UserDefaults.standard.object(forKey: AppStore.iconLabelFontWeightKey) == nil {
             UserDefaults.standard.set(IconLabelFontWeightOption.medium.rawValue, forKey: AppStore.iconLabelFontWeightKey)
@@ -3156,11 +3392,11 @@ final class AppStore: ObservableObject {
         self.hotCornerTriggerDelay = clampedHotCornerDelay
         self.hotCornerHitboxSize = clampedHotCornerHitboxSize
         self.hotCornerToggleWhenOpen = defaults.object(forKey: Self.hotCornerToggleWhenOpenKey) as? Bool ?? false
-        self.hideMenuBar = defaults.object(forKey: Self.hideMenuBarKey) as? Bool ?? false
-        self.gestureEnabled = defaults.object(forKey: Self.gestureEnabledKey) as? Bool ?? false
-        self.gestureCloseOnPinchOut = defaults.object(forKey: Self.gestureCloseOnPinchOutKey) as? Bool ?? false
+        self.hideMenuBar = defaults.object(forKey: Self.hideMenuBarKey) as? Bool ?? true
+        self.gestureEnabled = defaults.object(forKey: Self.gestureEnabledKey) as? Bool ?? true
+        self.gestureCloseOnPinchOut = defaults.object(forKey: Self.gestureCloseOnPinchOutKey) as? Bool ?? true
         self.gestureTapAction = GestureTapAction(rawValue: defaults.string(forKey: Self.gestureTapActionKey) ?? "") ?? .off
-        self.gestureFingerCount = GestureFingerCount(rawValue: defaults.integer(forKey: Self.gestureFingerCountKey)) ?? .four
+        self.gestureFingerCount = GestureFingerCount(rawValue: defaults.integer(forKey: Self.gestureFingerCountKey)) ?? .five
         self.gestureDeviceSelectionMode = GestureDeviceSelectionMode(rawValue: defaults.string(forKey: Self.gestureDeviceSelectionModeKey) ?? "") ?? .automatic
         self.gestureSelectedDeviceIDs = Array(Set(defaults.stringArray(forKey: Self.gestureSelectedDeviceIDsKey) ?? [])).sorted()
         self.gestureShowAllInputDevices = defaults.object(forKey: Self.gestureShowAllInputDevicesKey) as? Bool ?? false
@@ -3175,6 +3411,11 @@ final class AppStore: ObservableObject {
         } else {
             self.hasCustomAppIcon = false
             self.currentAppIcon = fallbackIcon
+        }
+        reloadSavedCustomIcons()
+        importFinderGetInfoIconIfNeeded()
+        if !hasCustomAppIcon && defaultAppIconOption != .apps {
+            currentAppIcon = previewImage(for: defaultAppIconOption)
         }
         applyCurrentAppIcon()
         syncActiveAppearanceProxies(from: currentAppearanceLayoutMode)
@@ -3292,10 +3533,10 @@ final class AppStore: ObservableObject {
     private func cliCommandTargets() -> [String] {
         let homePath = FileManager.default.homeDirectoryForCurrentUser.path
         return [
-            "/opt/homebrew/bin/launchnext",
-            "/usr/local/bin/launchnext",
-            "\(homePath)/.local/bin/launchnext",
-            "\(homePath)/bin/launchnext"
+            "/opt/homebrew/bin/badlauncher",
+            "/usr/local/bin/badlauncher",
+            "\(homePath)/.local/bin/badlauncher",
+            "\(homePath)/bin/badlauncher"
         ]
     }
 
@@ -3338,14 +3579,14 @@ final class AppStore: ObservableObject {
         LaunchNext CLI
         
         Usage:
-          launchnext --help
-          launchnext --gui
-          launchnext --tui
-          launchnext --cli help
-          launchnext --cli list
-          launchnext --cli snapshot
-          launchnext --cli search --query "safari"
-          launchnext --cli move --source normal-app --path "/Applications/Thaw.app" --to folder-append --target-folder-id <folder-id>
+          badlauncher --help
+          badlauncher --gui
+          badlauncher --tui
+          badlauncher --cli help
+          badlauncher --cli list
+          badlauncher --cli snapshot
+          badlauncher --cli search --query "safari"
+          badlauncher --cli move --source normal-app --path "/Applications/Thaw.app" --to folder-append --target-folder-id <folder-id>
         
         Notes:
           - Keep `--cli --help` and `--cli help` for full in-app CLI help.
@@ -3569,11 +3810,34 @@ final class AppStore: ObservableObject {
     }
 
     func completeOnboarding() {
+        if isSimulatingOnboarding {
+            isSimulatingOnboarding = false
+            shouldShowOnboarding = false
+            return
+        }
         UserDefaults.standard.set(Self.currentOnboardingVersion, forKey: Self.onboardingVersionKey)
         shouldShowOnboarding = false
     }
 
+    func simulateOnboarding() {
+        isSimulatingOnboarding = true
+        if isSetting {
+            isSetting = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) { [weak self] in
+                guard let self else { return }
+                self.shouldShowOnboarding = false
+                self.shouldShowOnboarding = true
+            }
+            return
+        }
+        shouldShowOnboarding = false
+        DispatchQueue.main.async { [weak self] in
+            self?.shouldShowOnboarding = true
+        }
+    }
+
     func forceShowOnboarding() {
+        isSimulatingOnboarding = false
         guard isFullscreenMode else { return }
 
         if isSetting {
@@ -5047,6 +5311,15 @@ final class AppStore: ObservableObject {
             Self.folderPreviewHighResKey,
             Self.folderQuickLaunchEnabledKey,
             Self.folderLayoutModeKey,
+            Self.searchBarStyleKey,
+            Self.keepLaunchpadVisibleDuringPromptsKey,
+            Self.clickEmptySpaceToCloseKey,
+            Self.returnToMainPageDelayKey,
+            Self.gridSortModeKey,
+            Self.wallpaperBlurIntensityKey,
+            Self.optionHoldToUninstallEnabledKey,
+            Self.optionHoldInstantShakeKey,
+            Self.closeOnFocusLossKey,
             "hideDock",
             Self.hideMenuBarKey,
             "scrollSensitivity",
@@ -5092,6 +5365,35 @@ final class AppStore: ObservableObject {
         reloadAppearancePreferencesFromDefaults()
 
         clearIconCachesForLayoutChange()
+        triggerFolderUpdate()
+        triggerGridRefresh()
+    }
+
+    func resetAllSettingsToDefaults() {
+        resetAppearanceSettings()
+
+        gestureEnabled = true
+        gestureCloseOnPinchOut = true
+        gestureFingerCount = .five
+        gestureTapAction = .off
+        gestureDeviceSelectionMode = .automatic
+        gestureSelectedDeviceIDs = []
+
+        hotCornerEnabled = false
+        hotCornerPosition = .topLeft
+        hotCornerToggleWhenOpen = false
+        hotCornerTriggerDelay = 0.25
+        hotCornerHitboxSize = 50
+
+        soundEffectsEnabled = false
+        voiceFeedbackEnabled = false
+        showQuickRefreshButton = false
+        isLayoutLocked = false
+        fuzzySearchEnabled = true
+        preferredLanguage = .system
+        performanceMode = .lean
+        showFPSOverlay = false
+
         triggerFolderUpdate()
         triggerGridRefresh()
     }
@@ -5617,6 +5919,21 @@ final class AppStore: ObservableObject {
             }
             try modelContext.save()
             print("LaunchNext: Successfully saved order data")
+
+            if UserDefaults.standard.bool(forKey: "syncSystemLaunchpadDatabase") {
+                let snapshotItems = self.items
+                let snapshotPerPage = self.itemsPerPage
+                DispatchQueue.global(qos: .utility).async {
+                    do {
+                        try NativeLaunchpadImporter.exportToNativeLaunchpadDatabase(
+                            items: snapshotItems,
+                            itemsPerPage: snapshotPerPage
+                        )
+                    } catch {
+                        print("LaunchNext: System Launchpad DB sync skipped: \(error)")
+                    }
+                }
+            }
             
             // 清理旧版表，避免占用空间（忽略错误）
             do {
@@ -6521,6 +6838,938 @@ final class AppStore: ObservableObject {
         return true
     }
 
+    static let finderDeletePermissionPromptedKey = "finderDeletePermissionPrompted"
+
+    var hasPromptedFinderDeletePermission: Bool {
+        get { UserDefaults.standard.bool(forKey: Self.finderDeletePermissionPromptedKey) }
+        set { UserDefaults.standard.set(newValue, forKey: Self.finderDeletePermissionPromptedKey) }
+    }
+
+    static var isPhysicalOptionKeyDown: Bool {
+        CGEventSource.flagsState(.combinedSessionState).contains(.maskAlternate)
+    }
+
+    static func isAppUninstallable(_ app: AppInfo) -> Bool {
+        let path = app.url.standardizedFileURL.path
+        if path == Bundle.main.bundleURL.standardizedFileURL.path { return false }
+        if path.hasPrefix("/System/") { return false }
+        return FileManager.default.fileExists(atPath: path)
+    }
+
+    var isUsingBuiltInUninstaller: Bool {
+        uninstallToolAppPath.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func handleJiggleDeleteRequest(for app: AppInfo) {
+        guard Self.isAppUninstallable(app) else { return }
+
+        if uninstallToolAppURL != nil {
+            presentNativeUninstallAlert(for: app)
+            return
+        }
+
+        let status = Self.finderAutomationPermissionStatus(askUserIfNeeded: false)
+        if status == OSStatus(errAEEventWouldRequireUserConsent) && !hasPromptedFinderDeletePermission {
+            requestFinderPermissionAndTrash(app)
+        } else {
+            presentNativeUninstallAlert(for: app)
+        }
+    }
+
+    private func presentNativeUninstallAlert(for app: AppInfo) {
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        } else {
+            AppDelegate.shared?.hideWindow()
+        }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        let appIcon = NSWorkspace.shared.icon(forFile: app.url.path)
+        appIcon.size = NSSize(width: 64, height: 64)
+        alert.icon = appIcon
+        alert.messageText = "Are you sure you want to delete the application \"\(app.name)\"?"
+        if uninstallToolAppURL != nil {
+            alert.informativeText = "This will open \(uninstallToolAppDisplayName) to uninstall \"\(app.name)\"."
+        } else {
+            alert.informativeText = "Deleting this application will move it to the Trash."
+        }
+
+        let deleteButton = alert.addButton(withTitle: "Delete")
+        deleteButton.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+
+        let response: NSApplication.ModalResponse = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return alert.runModal()
+        }
+
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = false
+        }
+        isOptionJiggling = keepOnLaunchpad && Self.isPhysicalOptionKeyDown
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.isOptionJiggling = keepOnLaunchpad && Self.isPhysicalOptionKeyDown
+        }
+
+        if response == .alertFirstButtonReturn {
+            if uninstallToolAppURL != nil {
+                AppDelegate.shared?.hideWindow()
+                _ = openConfiguredUninstallTool(for: app)
+            } else {
+                trashAppViaFinder(app)
+                if keepOnLaunchpad {
+                    AppDelegate.shared?.launchpadWindow?.makeKeyAndOrderFront(nil)
+                }
+            }
+        } else if keepOnLaunchpad {
+            AppDelegate.shared?.launchpadWindow?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private nonisolated static func finderAutomationPermissionStatus(askUserIfNeeded: Bool) -> OSStatus {
+        let target = NSAppleEventDescriptor(bundleIdentifier: "com.apple.finder")
+        guard let aeDesc = target.aeDesc else { return OSStatus(paramErr) }
+        return AEDeterminePermissionToAutomateTarget(
+            aeDesc,
+            AEEventClass(typeWildCard),
+            AEEventID(typeWildCard),
+            askUserIfNeeded
+        )
+    }
+
+    private func requestFinderPermissionAndTrash(_ app: AppInfo) {
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+            AppDelegate.beginModalDialog()
+        } else {
+            AppDelegate.shared?.hideWindow()
+        }
+
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let status = Self.finderAutomationPermissionStatus(askUserIfNeeded: true)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if keepOnLaunchpad {
+                    AppDelegate.endModalDialog()
+                }
+                self.isPresentingUninstallPrompt = false
+                self.isOptionJiggling = keepOnLaunchpad && Self.isPhysicalOptionKeyDown
+                DispatchQueue.main.async { [weak self] in
+                    guard let self else { return }
+                    self.isOptionJiggling = keepOnLaunchpad && Self.isPhysicalOptionKeyDown
+                }
+                if status == noErr {
+                    self.hasPromptedFinderDeletePermission = true
+                    self.trashAppViaFinder(app)
+                    if keepOnLaunchpad {
+                        AppDelegate.shared?.launchpadWindow?.makeKeyAndOrderFront(nil)
+                    }
+                } else {
+                    self.presentNativeUninstallAlert(for: app)
+                }
+            }
+        }
+    }
+
+    private func trashAppViaFinder(_ app: AppInfo) {
+        let targetURL = app.url.standardizedFileURL
+        let targetPath = targetURL.path
+
+        NSWorkspace.shared.recycle([targetURL]) { [weak self] _, error in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if error == nil || !FileManager.default.fileExists(atPath: targetPath) {
+                    self.hasPromptedFinderDeletePermission = true
+                    self.removeDeletedAppFromState(path: targetPath)
+                    return
+                }
+
+                // Fallback to Finder via osascript (handles cases where Finder authentication is required)
+                let escapedPath = targetPath
+                    .replacingOccurrences(of: "\\", with: "\\\\")
+                    .replacingOccurrences(of: "\"", with: "\\\"")
+                let script = "tell application \"Finder\" to delete (POSIX file \"\(escapedPath)\" as alias)"
+
+                DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                    let process = Process()
+                    process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+                    process.arguments = ["-e", script]
+                    try? process.run()
+                    process.waitUntilExit()
+
+                    let deleted = (process.terminationStatus == 0) || !FileManager.default.fileExists(atPath: targetPath)
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        if deleted {
+                            self.hasPromptedFinderDeletePermission = true
+                            self.removeDeletedAppFromState(path: targetPath)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func removeDeletedAppFromState(path: String) {
+        apps.removeAll { $0.url.standardizedFileURL.path == path }
+        items = items.compactMap { item in
+            switch item {
+            case .app(let app):
+                return app.url.standardizedFileURL.path == path ? nil : item
+            case .folder(var folder):
+                folder.apps.removeAll { $0.url.standardizedFileURL.path == path }
+                if folder.apps.isEmpty { return nil }
+                return .folder(folder)
+            default:
+                return item
+            }
+        }
+        if var open = openFolder {
+            open.apps.removeAll { $0.url.standardizedFileURL.path == path }
+            openFolder = open.apps.isEmpty ? nil : open
+        }
+        saveAllOrder()
+        refresh()
+    }
+
+    func importBackupFolder(from srcDir: URL) -> (success: Bool, message: String) {
+        let fm = FileManager.default
+        let storePath = srcDir.appendingPathComponent("Data.store").path
+        let prefsCandidates = [
+            "preferences.plist",
+            "\(Bundle.main.bundleIdentifier ?? "com.ancientkira.badlauncher").plist",
+            "\(Self.legacyPreferencesDomain).plist"
+        ]
+        let prefsPath = prefsCandidates
+            .map { srcDir.appendingPathComponent($0).path }
+            .first(where: { fm.fileExists(atPath: $0) })
+
+        guard fm.fileExists(atPath: storePath) || prefsPath != nil else {
+            return (false, "Selected folder is not a valid LaunchNext / BadLauncher backup.")
+        }
+
+        do {
+            let appSupport = try fm.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            let destDir = appSupport.appendingPathComponent("LaunchNext", isDirectory: true)
+            try fm.createDirectory(at: destDir, withIntermediateDirectories: true)
+
+            if fm.fileExists(atPath: storePath), srcDir.standardizedFileURL != destDir.standardizedFileURL {
+                for name in ["Data.store", "Data.store-wal", "Data.store-shm"] {
+                    let src = srcDir.appendingPathComponent(name)
+                    let dst = destDir.appendingPathComponent(name)
+                    if fm.fileExists(atPath: dst.path) {
+                        try? fm.removeItem(at: dst)
+                    }
+                    if fm.fileExists(atPath: src.path) {
+                        try fm.copyItem(at: src, to: dst)
+                    }
+                }
+                applyImportedOrderAndFolders()
+            }
+
+            // Restore currently set custom icon and saved CustomIcons gallery if present
+            let srcCustomIcon = srcDir.appendingPathComponent("CustomAppIcon.png")
+            let dstCustomIcon = customIconFileURL
+            if fm.fileExists(atPath: srcCustomIcon.path) {
+                try? fm.removeItem(at: dstCustomIcon)
+                try fm.copyItem(at: srcCustomIcon, to: dstCustomIcon)
+            } else {
+                try? fm.removeItem(at: dstCustomIcon)
+            }
+
+            let srcGallery = srcDir.appendingPathComponent("CustomIcons", isDirectory: true)
+            let dstGallery = customIconsGalleryDirectory
+            if fm.fileExists(atPath: srcGallery.path), srcGallery.standardizedFileURL != dstGallery.standardizedFileURL {
+                try? fm.removeItem(at: dstGallery)
+                try fm.copyItem(at: srcGallery, to: dstGallery)
+            }
+
+            if let prefsPath,
+               let data = try? Data(contentsOf: URL(fileURLWithPath: prefsPath)),
+               let plist = try? PropertyListSerialization.propertyList(from: data, options: [], format: nil) as? [String: Any] {
+                let ignored = Set(Self.deviceLocalPreferenceKeys)
+                let defaults = UserDefaults.standard
+                for (key, value) in plist where !ignored.contains(key) {
+                    defaults.set(value, forKey: key)
+                }
+                defaults.synchronize()
+                reloadPreferencesFromDefaults()
+                if let rawIconOpt = defaults.string(forKey: Self.defaultAppIconOptionKey),
+                   let opt = DefaultAppIconOption(rawValue: rawIconOpt) {
+                    defaultAppIconOption = opt
+                } else {
+                    defaultAppIconOption = .apps
+                }
+                selectedCustomIconID = defaults.string(forKey: Self.selectedCustomIconIDKey)
+            }
+
+            reloadSavedCustomIcons()
+            if let storedIcon = AppStore.loadStoredAppIcon(from: customIconFileURL) {
+                hasCustomAppIcon = true
+                currentAppIcon = storedIcon
+            } else {
+                hasCustomAppIcon = false
+                currentAppIcon = previewImage(for: defaultAppIconOption)
+            }
+            applyCurrentAppIcon()
+
+            refresh()
+            return (true, "Backup imported successfully.")
+        } catch {
+            return (false, "Failed to import backup: \(error.localizedDescription)")
+        }
+    }
+
+    func exportFullBackup(to parentFolder: URL) -> (success: Bool, message: String, backupURL: URL?) {
+        let fm = FileManager.default
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd_HHmmss"
+        let folderName = "BadLauncher_Backup_\(formatter.string(from: Date()))"
+        let destDir = parentFolder.appendingPathComponent(folderName, isDirectory: true)
+
+        do {
+            try fm.createDirectory(at: destDir, withIntermediateDirectories: true)
+            let supportDir = Self.ensureAppSupportDirectory()
+
+            // Copy SwiftData store files
+            for name in ["Data.store", "Data.store-wal", "Data.store-shm"] {
+                let src = supportDir.appendingPathComponent(name)
+                if fm.fileExists(atPath: src.path) {
+                    try fm.copyItem(at: src, to: destDir.appendingPathComponent(name))
+                }
+            }
+
+            // Copy currently set custom icon (if any)
+            if fm.fileExists(atPath: customIconFileURL.path) {
+                try fm.copyItem(at: customIconFileURL, to: destDir.appendingPathComponent("CustomAppIcon.png"))
+            }
+
+            // Copy entire saved CustomIcons gallery (if any)
+            let galleryDir = customIconsGalleryDirectory
+            if fm.fileExists(atPath: galleryDir.path) {
+                try fm.copyItem(at: galleryDir, to: destDir.appendingPathComponent("CustomIcons", isDirectory: true))
+            }
+
+            // Export all preferences including icon selection
+            let bundleID = Bundle.main.bundleIdentifier ?? "com.ancientkira.badlauncher"
+            let persisted = UserDefaults.standard.persistentDomain(forName: bundleID) ?? [:]
+            var prefs = try preferencesForBackup(persisted: persisted)
+            prefs[Self.defaultAppIconOptionKey] = defaultAppIconOption.rawValue
+            if let selectedID = selectedCustomIconID {
+                prefs[Self.selectedCustomIconIDKey] = selectedID
+            }
+            let plistData = try PropertyListSerialization.data(fromPropertyList: prefs, format: .binary, options: 0)
+            try plistData.write(to: destDir.appendingPathComponent("preferences.plist"), options: .atomic)
+
+            return (true, "Backup saved to \(destDir.lastPathComponent).", destDir)
+        } catch {
+            return (false, "Failed to export backup: \(error.localizedDescription)", nil)
+        }
+    }
+
+    @discardableResult
+    func promptExportFullBackup() -> Bool {
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        }
+        defer {
+            if keepOnLaunchpad {
+                isPresentingUninstallPrompt = false
+            }
+        }
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Save Backup Here"
+        panel.message = "Choose a folder to save a full BadLauncher backup (layouts, settings, custom icons, and current icon)."
+
+        let response = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return panel.runModal()
+        }
+        guard response == .OK, let folder = panel.url else { return false }
+
+        let result = exportFullBackup(to: folder)
+        let notice = NSAlert()
+        notice.alertStyle = result.success ? .informational : .warning
+        notice.messageText = result.success ? "Backup Complete" : "Backup Failed"
+        notice.informativeText = result.message
+        notice.addButton(withTitle: "OK")
+        _ = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return notice.runModal()
+        }
+        return result.success
+    }
+
+    @discardableResult
+    func promptImportFullBackup() -> Bool {
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        }
+        defer {
+            if keepOnLaunchpad {
+                isPresentingUninstallPrompt = false
+            }
+        }
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Restore Backup"
+        panel.message = "Choose a BadLauncher or LaunchNext backup folder to restore all data, settings, saved custom icons, and current icon."
+
+        let response = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return panel.runModal()
+        }
+        guard response == .OK, let folder = panel.url else { return false }
+        return confirmAndRestoreFullBackup(from: folder, managePromptFlag: false)
+    }
+
+    @discardableResult
+    func confirmAndRestoreFullBackup(from folder: URL, managePromptFlag: Bool = true) -> Bool {
+        let keepOnLaunchpad = managePromptFlag && keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        }
+        defer {
+            if keepOnLaunchpad {
+                isPresentingUninstallPrompt = false
+            }
+        }
+
+        let confirm = NSAlert()
+        confirm.alertStyle = .warning
+        confirm.messageText = "Restore Full Backup?"
+        confirm.informativeText = "This will replace your current BadLauncher layout, folders, settings, saved custom icons, and active app icon with \"\(folder.lastPathComponent)\"."
+        confirm.addButton(withTitle: "Restore")
+        confirm.addButton(withTitle: "Cancel")
+
+        let choice = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return confirm.runModal()
+        }
+        guard choice == .alertFirstButtonReturn else { return false }
+
+        let result = importBackupFolder(from: folder)
+        let notice = NSAlert()
+        notice.alertStyle = result.success ? .informational : .warning
+        notice.messageText = result.success ? "Backup Restored" : "Restore Failed"
+        notice.informativeText = result.message
+        notice.addButton(withTitle: "OK")
+        _ = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return notice.runModal()
+        }
+        return result.success
+    }
+
+    @discardableResult
+    func promptExportLMYLayout() -> Bool {
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        }
+        defer {
+            if keepOnLaunchpad {
+                isPresentingUninstallPrompt = false
+            }
+        }
+
+        let panel = NSSavePanel()
+        panel.canCreateDirectories = true
+        panel.nameFieldStringValue = "BadLauncher_Layout.lmy"
+        if let lmyType = UTType(filenameExtension: "lmy") {
+            panel.allowedContentTypes = [lmyType]
+        }
+        panel.prompt = "Export"
+        panel.message = "Export your current layout as a Launchpad Manager (.lmy) file."
+
+        let response = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return panel.runModal()
+        }
+        guard response == .OK, var destURL = panel.url else { return false }
+        if destURL.pathExtension.lowercased() != "lmy" {
+            destURL = destURL.appendingPathExtension("lmy")
+        }
+
+        let notice = NSAlert()
+        do {
+            try NativeLaunchpadImporter.exportToLMY(items: items, itemsPerPage: itemsPerPage, to: destURL)
+            notice.alertStyle = .informational
+            notice.messageText = "Export Complete"
+            notice.informativeText = "Launchpad Manager layout saved to \(destURL.lastPathComponent)."
+        } catch {
+            notice.alertStyle = .warning
+            notice.messageText = "Export Failed"
+            notice.informativeText = error.localizedDescription
+        }
+        notice.addButton(withTitle: "OK")
+        _ = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return notice.runModal()
+        }
+        return notice.alertStyle == .informational
+    }
+
+    func promptImportLMYLayout() {
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        }
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = ["lmy", "zip", "db"].compactMap { UTType(filenameExtension: $0) }
+        panel.prompt = "Import"
+        panel.message = "Choose a Launchpad Manager Layout (.lmy) file to import."
+
+        let response = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return panel.runModal()
+        }
+        guard response == .OK, let url = panel.url else {
+            if keepOnLaunchpad {
+                isPresentingUninstallPrompt = false
+            }
+            return
+        }
+
+        Task {
+            let result = await importFromLegacyLaunchpadArchive(url: url)
+            await MainActor.run {
+                let notice = NSAlert()
+                notice.alertStyle = result.success ? .informational : .warning
+                notice.messageText = result.success ? "Import Complete" : "Import Failed"
+                notice.informativeText = result.message
+                notice.addButton(withTitle: "OK")
+                _ = AppDelegate.withModalDialog {
+                    NSApp.activate(ignoringOtherApps: true)
+                    return notice.runModal()
+                }
+                if keepOnLaunchpad {
+                    self.isPresentingUninstallPrompt = false
+                }
+            }
+        }
+    }
+
+    func importFromLaunchpadDBFolder(url: URL) async -> (success: Bool, message: String) {
+        guard let modelContext = self.modelContext else {
+            return (false, "Data store is not initialized.")
+        }
+
+        do {
+            let importer = NativeLaunchpadImporter(modelContext: modelContext)
+            let result = try importer.importFromLaunchpadDBFolder(at: url)
+
+            DispatchQueue.main.async { [weak self] in
+                self?.applyImportedOrderAndFolders()
+                self?.scanApplicationsWithOrderPreservation()
+                self?.triggerGridRefresh()
+            }
+
+            return (true, result.summary)
+        } catch {
+            return (false, "Import failed: \(error.localizedDescription)")
+        }
+    }
+
+    @discardableResult
+    func promptExportLaunchpadDBFolder() -> Bool {
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        }
+        defer {
+            if keepOnLaunchpad {
+                isPresentingUninstallPrompt = false
+            }
+        }
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Export Here"
+        panel.message = "Choose a folder to export a macOS Launchpad database folder (db, db-shm, db-wal)."
+
+        let response = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return panel.runModal()
+        }
+        guard response == .OK, let parentFolder = panel.url else { return false }
+
+        let notice = NSAlert()
+        do {
+            let exportedDir = try NativeLaunchpadImporter.exportLaunchpadDBFolder(
+                items: items,
+                itemsPerPage: itemsPerPage,
+                to: parentFolder
+            )
+            notice.alertStyle = .informational
+            notice.messageText = "Export Complete"
+            notice.informativeText = "Launchpad database folder saved to \(exportedDir.lastPathComponent) (db, db-shm, db-wal)."
+        } catch {
+            notice.alertStyle = .warning
+            notice.messageText = "Export Failed"
+            notice.informativeText = error.localizedDescription
+        }
+        notice.addButton(withTitle: "OK")
+        _ = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return notice.runModal()
+        }
+        return notice.alertStyle == .informational
+    }
+
+    func promptImportLaunchpadDBFolder() {
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        }
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Import"
+        panel.message = "Choose a folder containing macOS Launchpad db, db-shm, and db-wal files."
+
+        let response = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return panel.runModal()
+        }
+        guard response == .OK, let folderURL = panel.url else {
+            if keepOnLaunchpad {
+                isPresentingUninstallPrompt = false
+            }
+            return
+        }
+
+        Task {
+            let result = await importFromLaunchpadDBFolder(url: folderURL)
+            await MainActor.run {
+                let notice = NSAlert()
+                notice.alertStyle = result.success ? .informational : .warning
+                notice.messageText = result.success ? "Import Complete" : "Import Failed"
+                notice.informativeText = result.message
+                notice.addButton(withTitle: "OK")
+                _ = AppDelegate.withModalDialog {
+                    NSApp.activate(ignoringOtherApps: true)
+                    return notice.runModal()
+                }
+                if keepOnLaunchpad {
+                    self.isPresentingUninstallPrompt = false
+                }
+            }
+        }
+    }
+
+    func promptResetAllDataAndRestart() {
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        }
+
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        let appIcon = currentAppIcon.copy() as? NSImage ?? currentAppIcon
+        appIcon.size = NSSize(width: 64, height: 64)
+        alert.icon = appIcon
+        alert.messageText = "Reset all BadLauncher data?"
+        alert.informativeText = "This will permanently delete all layouts, settings, saved custom icons, and app data, then restart BadLauncher fresh.\n\nYou can create a full backup in a folder before continuing. Type Confirm below to reset."
+
+        let resetButton = alert.addButton(withTitle: "Reset All Data")
+        resetButton.hasDestructiveAction = true
+        resetButton.isEnabled = false
+        alert.addButton(withTitle: "Backup First...")
+        alert.addButton(withTitle: "Cancel")
+
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        input.placeholderString = "Confirm"
+        let textDelegate = ConfirmTextFieldDelegate(targetButton: resetButton)
+        input.delegate = textDelegate
+        alert.accessoryView = input
+
+        let response: NSApplication.ModalResponse = withExtendedLifetime(textDelegate) {
+            AppDelegate.withModalDialog {
+                NSApp.activate(ignoringOtherApps: true)
+                alert.window.initialFirstResponder = input
+                return alert.runModal()
+            }
+        }
+
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = false
+        }
+
+        if response == .alertSecondButtonReturn {
+            // Backup First... then re-open the Reset All Data prompt
+            _ = promptExportFullBackup()
+            DispatchQueue.main.async { [weak self] in
+                self?.promptResetAllDataAndRestart()
+            }
+            return
+        }
+
+        if response == .alertFirstButtonReturn && input.stringValue == "Confirm" {
+            performFullDataWipeAndRestart()
+        }
+    }
+
+    private func performFullDataWipeAndRestart() {
+        let supportDir = Self.ensureAppSupportDirectory()
+        let bundlePath = Bundle.main.bundlePath
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.ancientkira.badlauncher"
+        let pid = ProcessInfo.processInfo.processIdentifier
+
+        // Reset bundle custom icon back to native default before exiting
+        _ = NSWorkspace.shared.setIcon(nil, forFile: bundlePath, options: [])
+        NSWorkspace.shared.noteFileSystemChanged(bundlePath)
+
+        // Detach a wipe-and-relaunch script that waits for this process to die,
+        // deletes all app data & preferences cleanly after file handles close,
+        // then relaunches BadLauncher completely fresh.
+        let script = """
+        PID="$1"
+        BUNDLE_PATH="$2"
+        SUPPORT_DIR="$3"
+        BUNDLE_ID="$4"
+
+        sleep 0.2
+        kill -9 "$PID" || true
+        sleep 0.15
+
+        rm -rf "$SUPPORT_DIR"
+        rm -rf "$HOME/Library/Application Support/BadLauncher"
+        rm -rf "$HOME/Library/Caches/$BUNDLE_ID"
+        rm -rf "$HOME/Library/Saved Application State/$BUNDLE_ID.savedState"
+
+        /usr/bin/defaults delete "$BUNDLE_ID" || true
+        /usr/bin/defaults delete "com.ancientkira.badlauncher" || true
+        /usr/bin/defaults delete "com.roversx.launchnext" || true
+        rm -f "$HOME/Library/Preferences/$BUNDLE_ID.plist"
+        rm -f "$HOME/Library/Preferences/com.ancientkira.badlauncher.plist"
+        rm -f "$HOME/Library/Preferences/com.roversx.launchnext.plist"
+
+        sleep 0.15
+        /usr/bin/open -n "$BUNDLE_PATH"
+        """
+
+        let relaunch = Process()
+        relaunch.executableURL = URL(fileURLWithPath: "/bin/sh")
+        relaunch.arguments = ["-c", script, "_", String(pid), bundlePath, supportDir.path, bundleID]
+        try? relaunch.run()
+
+        // Hard-exit immediately so SwiftData / UserDefaults / applicationWillTerminate cannot re-write wiped data
+        _exit(0)
+    }
+
+    func addAppToDock(_ app: AppInfo) {
+        let rawPath = app.url.standardizedFileURL.path
+        let xmlPath = rawPath
+            .replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;")
+            .replacingOccurrences(of: ">", with: "&gt;")
+            .replacingOccurrences(of: "\"", with: "&quot;")
+            .replacingOccurrences(of: "'", with: "&apos;")
+        let entry = "<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>\(xmlPath)</string><key>_CFURLStringType</key><integer>0</integer></dict></dict></dict>"
+
+        DispatchQueue.global(qos: .userInitiated).async {
+            let addProcess = Process()
+            addProcess.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+            addProcess.arguments = ["write", "com.apple.dock", "persistent-apps", "-array-add", entry]
+            try? addProcess.run()
+            addProcess.waitUntilExit()
+
+            let restartDock = Process()
+            restartDock.executableURL = URL(fileURLWithPath: "/usr/bin/killall")
+            restartDock.arguments = ["Dock"]
+            try? restartDock.run()
+        }
+    }
+
+    func showGetInfo(for app: AppInfo) {
+        let targetPath = app.url.standardizedFileURL.path
+        let escapedPath = targetPath
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        AppDelegate.shared?.hideWindow()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            process.arguments = [
+                "-e", "tell application \"Finder\" to open information window of (POSIX file \"\(escapedPath)\" as alias)",
+                "-e", "tell application \"Finder\" to activate"
+            ]
+            try? process.run()
+        }
+    }
+
+    func promptRenameApp(_ app: AppInfo) {
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        } else {
+            AppDelegate.shared?.hideWindow()
+        }
+
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        let appIcon = NSWorkspace.shared.icon(forFile: app.url.path)
+        appIcon.size = NSSize(width: 64, height: 64)
+        alert.icon = appIcon
+        alert.messageText = "Rename \"\(app.name)\""
+        alert.informativeText = "Enter a new display name for this app in BadLauncher. Leave blank to restore the default name."
+
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        input.stringValue = app.name
+        alert.accessoryView = input
+
+        alert.addButton(withTitle: "Rename")
+        alert.addButton(withTitle: "Cancel")
+
+        let response: NSApplication.ModalResponse = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            alert.window.initialFirstResponder = input
+            return alert.runModal()
+        }
+
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = false
+        }
+        isOptionJiggling = keepOnLaunchpad && Self.isPhysicalOptionKeyDown
+
+        if response == .alertFirstButtonReturn {
+            setCustomTitle(input.stringValue, for: app)
+        }
+        if keepOnLaunchpad {
+            AppDelegate.shared?.launchpadWindow?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    var totalLayoutPages: Int {
+        let perPage = max(1, itemsPerPage)
+        return max(1, (items.count + perPage - 1) / perPage)
+    }
+
+    func moveApp(_ app: AppInfo, fromFolderID: String? = nil, toPage pageIndex: Int) {
+        if let fromFolderID,
+           let sourceFolder = folders.first(where: { $0.id == fromFolderID }) {
+            removeAppFromFolder(app, folder: sourceFolder)
+        }
+
+        let perPage = max(1, itemsPerPage)
+        let clampedPage = max(0, pageIndex)
+        let targetStart = clampedPage * perPage
+
+        if items.count < targetStart {
+            items.append(contentsOf: Array(repeating: .empty(UUID().uuidString), count: targetStart - items.count))
+        }
+
+        let targetEnd = min(targetStart + perPage, items.count)
+        let targetIndex: Int
+        if let emptySlot = (targetStart..<targetEnd).first(where: {
+            if case .empty = items[$0] { return true }
+            return false
+        }) {
+            targetIndex = emptySlot
+        } else {
+            targetIndex = min(targetStart, items.count)
+        }
+
+        moveItemAcrossPagesWithCascade(item: .app(app), to: targetIndex)
+        currentPage = clampedPage
+    }
+
+    func moveAppToNewPage(_ app: AppInfo, fromFolderID: String? = nil) {
+        moveApp(app, fromFolderID: fromFolderID, toPage: totalLayoutPages)
+    }
+
+    func moveApp(_ app: AppInfo, fromFolderID: String? = nil, toFolderID: String) {
+        guard fromFolderID != toFolderID else { return }
+        if let fromFolderID,
+           let sourceFolder = folders.first(where: { $0.id == fromFolderID }) {
+            removeAppFromFolder(app, folder: sourceFolder)
+        }
+        guard let targetFolder = folders.first(where: { $0.id == toFolderID }) else { return }
+        addAppToFolder(app, folder: targetFolder)
+    }
+
+    func moveAppOutOfFolder(_ app: AppInfo, folderID: String) {
+        guard let sourceFolder = folders.first(where: { $0.id == folderID }) else { return }
+        removeAppFromFolder(app, folder: sourceFolder)
+    }
+
+    func addBadLauncherToDock() {
+        let bundleURL = Bundle.main.bundleURL.standardizedFileURL
+        let fakeApp = AppInfo(name: "BadLauncher", icon: currentAppIcon, url: bundleURL)
+        addAppToDock(fakeApp)
+    }
+
+    func fillEmptySlots() {
+        let compacted = items.filter { item in
+            if case .empty = item { return false }
+            return true
+        }
+        items = compacted
+        compactItemsWithinPages()
+        saveAllOrder()
+        triggerGridRefresh()
+    }
+
+    func applyGridSortMode(_ mode: GridSortMode) {
+        guard mode != .custom else { return }
+        let nonEmpty = items.filter { item in
+            if case .empty = item { return false }
+            return true
+        }
+        let sorted = nonEmpty.sorted { lhs, rhs in
+            let comparison = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+            return mode == .nameAscending ? (comparison == .orderedAscending) : (comparison == .orderedDescending)
+        }
+        items = sorted
+        compactItemsWithinPages()
+        saveAllOrder()
+        triggerGridRefresh()
+    }
+
+    func recordWindowHiddenForReturnToMainPage() {
+        lastWindowHiddenAt = Date()
+    }
+
+    func applyReturnToMainPagePolicyIfNeeded() {
+        switch returnToMainPageDelay {
+        case .immediately:
+            currentPage = 0
+        case .after5Minutes:
+            if let hiddenAt = lastWindowHiddenAt, Date().timeIntervalSince(hiddenAt) >= 300 {
+                currentPage = 0
+            }
+        case .never:
+            break
+        }
+    }
+
     @discardableResult
     func ensureCustomTitleEntry(for url: URL) -> AppInfo? {
         let resolved = url.resolvingSymlinksInPath()
@@ -6608,14 +7857,129 @@ final class AppStore: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
     }
 
+    private var customIconsGalleryDirectory: URL {
+        let dir = customIconFileURL.deletingLastPathComponent().appendingPathComponent("CustomIcons", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    func reloadSavedCustomIcons() {
+        let dir = customIconsGalleryDirectory
+        guard let urls = try? FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.creationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            savedCustomIcons = []
+            return
+        }
+        let pngs = urls
+            .filter { $0.pathExtension.lowercased() == "png" }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        savedCustomIcons = pngs.map { url in
+            let id = url.deletingPathExtension().lastPathComponent
+            let displayName: String
+            if let range = id.range(of: "__") {
+                displayName = String(id[range.upperBound...])
+            } else {
+                displayName = id
+            }
+            return SavedCustomAppIcon(id: id, name: displayName, fileURL: url)
+        }
+    }
+
+    func previewImage(for option: DefaultAppIconOption) -> NSImage {
+        switch option {
+        case .apps:
+            return defaultAppIcon
+        case .launchpad:
+            if let named = NSImage(named: NSImage.Name("LaunchpadAppIcon")) {
+                return named
+            }
+            if let url = Bundle.main.url(forResource: "LaunchpadAppIcon", withExtension: "icns"),
+               let img = NSImage(contentsOf: url) {
+                return img
+            }
+            return defaultAppIcon
+        case .launchpadMacOS27:
+            if let named = NSImage(named: NSImage.Name("LaunchpadMacOS27Icon")) {
+                return named
+            }
+            if let url = Bundle.main.url(forResource: "LaunchpadMacOS27Icon", withExtension: "icns"),
+               let img = NSImage(contentsOf: url) {
+                return img
+            }
+            return defaultAppIcon
+        }
+    }
+
+    func selectDefaultAppIcon(_ option: DefaultAppIconOption) {
+        try? FileManager.default.removeItem(at: customIconFileURL)
+        selectedCustomIconID = nil
+        hasCustomAppIcon = false
+        defaultAppIconOption = option
+        currentAppIcon = previewImage(for: option)
+    }
+
+    private static func loadImageFromIconURL(_ url: URL) -> NSImage? {
+        if url.pathExtension.lowercased() == "icon" {
+            let tmpDir = FileManager.default.temporaryDirectory
+                .appendingPathComponent("badlauncher_icon_\(UUID().uuidString)", isDirectory: true)
+            try? FileManager.default.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: tmpDir) }
+
+            let baseName = url.deletingPathExtension().lastPathComponent
+            let partialPlist = tmpDir.appendingPathComponent("partial.plist").path
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
+            process.arguments = [
+                "actool", url.path,
+                "--compile", tmpDir.path,
+                "--app-icon", baseName,
+                "--minimum-deployment-target", "26.0",
+                "--platform", "macosx",
+                "--output-partial-info-plist", partialPlist
+            ]
+            try? process.run()
+            process.waitUntilExit()
+
+            let compiledICNS = tmpDir.appendingPathComponent("\(baseName).icns")
+            if let img = NSImage(contentsOf: compiledICNS) {
+                return img
+            }
+            if let files = try? FileManager.default.contentsOfDirectory(at: tmpDir, includingPropertiesForKeys: nil),
+               let anyICNS = files.first(where: { $0.pathExtension.lowercased() == "icns" }),
+               let img = NSImage(contentsOf: anyICNS) {
+                return img
+            }
+            return NSWorkspace.shared.icon(forFile: url.path)
+        }
+        return NSImage(contentsOf: url)
+    }
+
     func setCustomAppIcon(from url: URL) -> Bool {
-        guard let image = NSImage(contentsOf: url),
+        guard let image = Self.loadImageFromIconURL(url),
               let normalized = AppStore.normalizedIconImage(from: image),
               let data = AppStore.pngData(from: normalized) else {
             return false
         }
         do {
             try data.write(to: customIconFileURL, options: .atomic)
+            let rawName = url.deletingPathExtension().lastPathComponent
+                .replacingOccurrences(of: "/", with: "-")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let baseName = rawName.isEmpty ? "Custom" : rawName
+            var entryID = baseName
+            var galleryURL = customIconsGalleryDirectory.appendingPathComponent("\(entryID).png")
+            var suffix = 2
+            while FileManager.default.fileExists(atPath: galleryURL.path) {
+                entryID = "\(baseName) \(suffix)"
+                galleryURL = customIconsGalleryDirectory.appendingPathComponent("\(entryID).png")
+                suffix += 1
+            }
+            try data.write(to: galleryURL, options: .atomic)
+            reloadSavedCustomIcons()
+            selectedCustomIconID = entryID
             hasCustomAppIcon = true
             currentAppIcon = normalized
             return true
@@ -6624,27 +7988,209 @@ final class AppStore: ObservableObject {
         }
     }
 
+    func selectSavedCustomIcon(_ item: SavedCustomAppIcon) {
+        guard let image = NSImage(contentsOf: item.fileURL),
+              let normalized = AppStore.normalizedIconImage(from: image),
+              let data = AppStore.pngData(from: normalized) else {
+            return
+        }
+        do {
+            try data.write(to: customIconFileURL, options: .atomic)
+            selectedCustomIconID = item.id
+            hasCustomAppIcon = true
+            currentAppIcon = normalized
+        } catch {
+            return
+        }
+    }
+
+    func deleteSavedCustomIcon(_ item: SavedCustomAppIcon) {
+        try? FileManager.default.removeItem(at: item.fileURL)
+        reloadSavedCustomIcons()
+        if selectedCustomIconID == item.id {
+            resetCustomAppIcon()
+        }
+    }
+
+    func deleteAllSavedCustomIcons() {
+        for item in savedCustomIcons {
+            try? FileManager.default.removeItem(at: item.fileURL)
+        }
+        reloadSavedCustomIcons()
+        if hasCustomAppIcon {
+            resetCustomAppIcon()
+        }
+    }
+
+    func promptDeleteSavedCustomIcon(_ item: SavedCustomAppIcon) {
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        } else {
+            AppDelegate.shared?.hideWindow()
+        }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        if let icon = NSImage(contentsOf: item.fileURL) {
+            icon.size = NSSize(width: 64, height: 64)
+            alert.icon = icon
+        }
+        alert.messageText = "Are you sure you want to delete the custom icon \"\(item.name)\"?"
+        alert.informativeText = "This will remove the custom icon from your BadLauncher gallery."
+
+        let deleteButton = alert.addButton(withTitle: "Delete")
+        deleteButton.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+
+        let response: NSApplication.ModalResponse = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return alert.runModal()
+        }
+
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = false
+        }
+        isOptionJiggling = keepOnLaunchpad && Self.isPhysicalOptionKeyDown
+
+        if response == .alertFirstButtonReturn {
+            deleteSavedCustomIcon(item)
+        }
+        if keepOnLaunchpad {
+            AppDelegate.shared?.launchpadWindow?.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    private final class ConfirmTextFieldDelegate: NSObject, NSTextFieldDelegate {
+        let targetButton: NSButton
+        init(targetButton: NSButton) {
+            self.targetButton = targetButton
+        }
+        func controlTextDidChange(_ obj: Notification) {
+            guard let field = obj.object as? NSTextField else { return }
+            targetButton.isEnabled = (field.stringValue == "Confirm")
+        }
+    }
+
+    func promptDeleteAllSavedCustomIcons() {
+        guard !savedCustomIcons.isEmpty else { return }
+
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        } else {
+            AppDelegate.shared?.hideWindow()
+        }
+
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        let appIcon = currentAppIcon.copy() as? NSImage ?? currentAppIcon
+        appIcon.size = NSSize(width: 64, height: 64)
+        alert.icon = appIcon
+        alert.messageText = "Remove all custom icons?"
+        alert.informativeText = "This will permanently delete all \(savedCustomIcons.count) custom icons. Type Confirm below to continue."
+
+        let deleteButton = alert.addButton(withTitle: "Delete All")
+        deleteButton.hasDestructiveAction = true
+        deleteButton.isEnabled = false
+        alert.addButton(withTitle: "Cancel")
+
+        let input = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        input.placeholderString = "Confirm"
+        let textDelegate = ConfirmTextFieldDelegate(targetButton: deleteButton)
+        input.delegate = textDelegate
+        alert.accessoryView = input
+
+        let response: NSApplication.ModalResponse = withExtendedLifetime(textDelegate) {
+            AppDelegate.withModalDialog {
+                NSApp.activate(ignoringOtherApps: true)
+                alert.window.initialFirstResponder = input
+                return alert.runModal()
+            }
+        }
+
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = false
+        }
+        isOptionJiggling = keepOnLaunchpad && Self.isPhysicalOptionKeyDown
+
+        if response == .alertFirstButtonReturn && input.stringValue == "Confirm" {
+            deleteAllSavedCustomIcons()
+        }
+        if keepOnLaunchpad {
+            AppDelegate.shared?.launchpadWindow?.makeKeyAndOrderFront(nil)
+        }
+    }
+
     func resetCustomAppIcon() {
         try? FileManager.default.removeItem(at: customIconFileURL)
+        selectedCustomIconID = nil
         hasCustomAppIcon = false
+        defaultAppIconOption = .apps
         currentAppIcon = defaultAppIcon
+    }
+
+    private static var usesMacOS27DefaultIcon: Bool {
+        ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+    }
+
+    private static let lastBundleIconMTimeKey = "lastAppliedBundleIconMTime"
+
+    func importFinderGetInfoIconIfNeeded() {
+        let iconFileURL = Bundle.main.bundleURL.appendingPathComponent("Icon\r")
+        guard FileManager.default.fileExists(atPath: iconFileURL.path),
+              let attrs = try? FileManager.default.attributesOfItem(atPath: iconFileURL.path),
+              let modDate = attrs[.modificationDate] as? Date else {
+            return
+        }
+        let mtime = modDate.timeIntervalSince1970
+        let lastRecorded = UserDefaults.standard.double(forKey: Self.lastBundleIconMTimeKey)
+        // Only import if Finder's Icon\r is newer than what BadLauncher itself last wrote
+        guard abs(mtime - lastRecorded) > 1.0 else { return }
+
+        let pastedImage = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        guard let normalized = AppStore.normalizedIconImage(from: pastedImage),
+              let data = AppStore.pngData(from: normalized) else {
+            return
+        }
+
+        do {
+            try data.write(to: customIconFileURL, options: .atomic)
+            let entryID = "\(Int(Date().timeIntervalSince1970))__Get Info Icon"
+            let galleryURL = customIconsGalleryDirectory.appendingPathComponent("\(entryID).png")
+            try data.write(to: galleryURL, options: .atomic)
+            UserDefaults.standard.set(mtime, forKey: Self.lastBundleIconMTimeKey)
+            reloadSavedCustomIcons()
+            selectedCustomIconID = entryID
+            hasCustomAppIcon = true
+            currentAppIcon = normalized
+        } catch {
+            return
+        }
     }
 
     private func applyCurrentAppIcon() {
         let icon = currentAppIcon
         let bundlePath = Bundle.main.bundlePath
         let hasCustomIconFile = FileManager.default.fileExists(atPath: customIconFileURL.path)
+        let shouldSetBundleIcon = hasCustomIconFile || defaultAppIconOption != .apps
         DispatchQueue.main.async {
             let application = NSApplication.shared
-            application.applicationIconImage = icon
+            application.applicationIconImage = shouldSetBundleIcon ? icon : nil
             application.dockTile.display()
 
             let workspace = NSWorkspace.shared
             let success: Bool
-            if hasCustomIconFile {
+            if shouldSetBundleIcon {
                 success = workspace.setIcon(icon, forFile: bundlePath, options: [])
+                let iconFileURL = Bundle.main.bundleURL.appendingPathComponent("Icon\r")
+                if let attrs = try? FileManager.default.attributesOfItem(atPath: iconFileURL.path),
+                   let modDate = attrs[.modificationDate] as? Date {
+                    UserDefaults.standard.set(modDate.timeIntervalSince1970, forKey: Self.lastBundleIconMTimeKey)
+                }
             } else {
                 success = workspace.setIcon(nil, forFile: bundlePath, options: [])
+                UserDefaults.standard.removeObject(forKey: Self.lastBundleIconMTimeKey)
             }
 
             if success {
@@ -6993,6 +8539,7 @@ final class AppStore: ObservableObject {
         do {
             let importer = NativeLaunchpadImporter(modelContext: modelContext)
             let result = try importer.importFromNativeLaunchpad()
+            UserDefaults.standard.set(true, forKey: "syncSystemLaunchpadDatabase")
 
             // 导入成功后刷新应用数据
             DispatchQueue.main.async { [weak self] in
@@ -7004,6 +8551,29 @@ final class AppStore: ObservableObject {
             return (true, result.summary)
         } catch {
             return (false, "导入失败: \(error.localizedDescription)")
+        }
+    }
+
+    /// Import layout from LaunchOS (`~/Library/Application Support/LaunchOS/LaunchOS.sqlite`)
+    func importFromLaunchOS(databaseURL: URL? = nil) async -> (success: Bool, message: String) {
+        guard let modelContext = self.modelContext else {
+            return (false, "Data store is not initialized")
+        }
+
+        do {
+            let importer = NativeLaunchpadImporter(modelContext: modelContext)
+            let result = try importer.importFromLaunchOS(databaseURL: databaseURL)
+            UserDefaults.standard.set(false, forKey: "syncSystemLaunchpadDatabase")
+
+            DispatchQueue.main.async { [weak self] in
+                self?.applyImportedOrderAndFolders()
+                self?.scanApplicationsWithOrderPreservation()
+                self?.triggerGridRefresh()
+            }
+
+            return (true, result.summary)
+        } catch {
+            return (false, "LaunchOS import failed: \(error.localizedDescription)")
         }
     }
 
@@ -7395,7 +8965,7 @@ final class AppStore: ObservableObject {
         enqueueUpdateNotification(
             title: localized(.updateAvailable),
             body: "\(localized(.newVersion)) 9.9.9-test",
-            releaseURL: URL(string: "https://closex.org/launchnext/")
+            releaseURL: URL(string: "https://ancientkira21.github.io/about")
         )
     }
 

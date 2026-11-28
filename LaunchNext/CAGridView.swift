@@ -11,6 +11,194 @@ extension Array {
     }
 }
 
+// MARK: - iOS / macOS Launchpad Icon Jiggle & Minus Badge
+enum IconJiggleAnimation {
+    static let key = "launchpadIconJiggle"
+    static let deleteBadgeName = "jiggleDeleteBadge"
+    static let deleteBadgeCrossName = "jiggleDeleteBadgeCross"
+    static let deleteBadgeFadeKey = "jiggleDeleteBadgeVisibility"
+
+    static func apply(to layer: CALayer, seed: Int) {
+        guard layer.animation(forKey: key) == nil else { return }
+
+        let h1 = abs((seed &* 2654435761) & 0xFFFF)
+        let h2 = abs(((seed &+ 17) &* 2246822519) & 0xFFFF)
+        let r1 = Double(h1) / 65535.0
+        let r2 = Double(h2) / 65535.0
+
+        let angle: CGFloat = 0.036 + CGFloat(r1) * 0.014
+        let dir: CGFloat = (seed % 2 == 0) ? 1.0 : -1.0
+        let dx: CGFloat = (0.65 + CGFloat(r2) * 0.45) * dir
+        let dy: CGFloat = (0.55 + CGFloat(r1) * 0.45) * ((seed % 3 == 0) ? -1.0 : 1.0)
+        let duration: CFTimeInterval = 0.125 + r2 * 0.032
+
+        let isCenteredAnchor = abs(layer.anchorPoint.x - 0.5) < 0.01 && abs(layer.anchorPoint.y - 0.5) < 0.01
+
+        if isCenteredAnchor {
+            let rot = CABasicAnimation(keyPath: "transform.rotation.z")
+            rot.fromValue = -angle * dir
+            rot.toValue = angle * dir
+            rot.isAdditive = true
+
+            let tx = CABasicAnimation(keyPath: "transform.translation.x")
+            tx.fromValue = -dx
+            tx.toValue = dx
+            tx.isAdditive = true
+
+            let ty = CABasicAnimation(keyPath: "transform.translation.y")
+            ty.fromValue = -dy * 0.5
+            ty.toValue = dy * 0.5
+            ty.isAdditive = true
+
+            let group = CAAnimationGroup()
+            group.animations = [rot, tx, ty]
+            group.duration = duration
+            group.autoreverses = true
+            group.repeatCount = .infinity
+            group.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            group.timeOffset = r1 * duration * 2.0
+            group.isRemovedOnCompletion = false
+            layer.add(group, forKey: key)
+        } else {
+            let cx = layer.bounds.width * (0.5 - layer.anchorPoint.x)
+            let cy = layer.bounds.height * (0.5 - layer.anchorPoint.y)
+
+            func centeredTransform(angle: CGFloat, tx: CGFloat, ty: CGFloat) -> NSValue {
+                var t = CATransform3DIdentity
+                t = CATransform3DTranslate(t, cx + tx, cy + ty, 0)
+                t = CATransform3DRotate(t, angle, 0, 0, 1)
+                t = CATransform3DTranslate(t, -cx, -cy, 0)
+                return NSValue(caTransform3D: t)
+            }
+
+            let anim = CAKeyframeAnimation(keyPath: "transform")
+            anim.values = [
+                centeredTransform(angle: -angle * dir, tx: -dx, ty: -dy * 0.5),
+                centeredTransform(angle: angle * dir, tx: dx, ty: dy * 0.5)
+            ]
+            anim.duration = duration
+            anim.autoreverses = true
+            anim.repeatCount = .infinity
+            anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            anim.timeOffset = r1 * duration * 2.0
+            anim.isRemovedOnCompletion = false
+            layer.add(anim, forKey: key)
+        }
+    }
+
+    static func remove(from layer: CALayer) {
+        layer.removeAnimation(forKey: key)
+    }
+
+    static func makeDeleteBadgeLayer(scale: CGFloat) -> CALayer {
+        let badge = CALayer()
+        badge.name = deleteBadgeName
+        badge.isHidden = true
+        badge.opacity = 0
+        badge.zPosition = 25
+        badge.backgroundColor = NSColor(white: 0.88, alpha: 0.92).cgColor
+        badge.borderColor = NSColor.white.withAlphaComponent(0.45).cgColor
+        badge.borderWidth = 0.5
+        badge.shadowColor = NSColor.black.cgColor
+        badge.shadowOpacity = 0.34
+        badge.shadowRadius = 2.5
+        badge.shadowOffset = CGSize(width: 0, height: -1)
+        badge.contentsScale = scale
+
+        let cross = CAShapeLayer()
+        cross.name = deleteBadgeCrossName
+        cross.fillColor = NSColor.clear.cgColor
+        cross.strokeColor = NSColor(white: 0.16, alpha: 0.96).cgColor
+        cross.lineCap = .round
+        cross.contentsScale = scale
+        badge.addSublayer(cross)
+
+        return badge
+    }
+
+    static func layoutDeleteBadge(_ badge: CALayer, inIconSize iconSize: CGFloat) {
+        let badgeSize = max(20, min(25, iconSize * 0.29))
+        let x: CGFloat = 0
+        let y = iconSize - badgeSize
+        badge.frame = CGRect(x: x, y: y, width: badgeSize, height: badgeSize)
+        badge.cornerRadius = badgeSize * 0.5
+
+        if let cross = badge.sublayers?.first(where: { $0.name == deleteBadgeCrossName }) as? CAShapeLayer {
+            cross.frame = badge.bounds
+            cross.lineWidth = max(1.8, badgeSize * 0.105)
+            let inset = badgeSize * 0.31
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: inset, y: inset))
+            path.addLine(to: CGPoint(x: badgeSize - inset, y: badgeSize - inset))
+            path.move(to: CGPoint(x: badgeSize - inset, y: inset))
+            path.addLine(to: CGPoint(x: inset, y: badgeSize - inset))
+            cross.path = path
+        }
+    }
+
+    static func setDeleteBadgeVisible(_ badge: CALayer, visible: Bool, animated: Bool) {
+        if visible {
+            let wasAlreadyVisible = !badge.isHidden && badge.opacity >= 0.99
+            badge.removeAnimation(forKey: deleteBadgeFadeKey)
+            badge.isHidden = false
+            badge.opacity = 1
+            badge.transform = CATransform3DIdentity
+            guard animated && !wasAlreadyVisible else { return }
+
+            let scale = CABasicAnimation(keyPath: "transform.scale")
+            scale.fromValue = 0.01
+            scale.toValue = 1.0
+
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.0
+            fade.toValue = 1.0
+
+            let group = CAAnimationGroup()
+            group.animations = [scale, fade]
+            group.duration = 0.20
+            group.timingFunction = CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+            badge.add(group, forKey: deleteBadgeFadeKey)
+        } else {
+            guard !badge.isHidden else { return }
+            badge.removeAnimation(forKey: deleteBadgeFadeKey)
+            guard animated else {
+                badge.opacity = 0
+                badge.transform = CATransform3DIdentity
+                badge.isHidden = true
+                return
+            }
+
+            CATransaction.begin()
+            CATransaction.setCompletionBlock {
+                if badge.opacity == 0 {
+                    CATransaction.begin()
+                    CATransaction.setDisableActions(true)
+                    badge.isHidden = true
+                    badge.transform = CATransform3DIdentity
+                    CATransaction.commit()
+                }
+            }
+            let scale = CABasicAnimation(keyPath: "transform.scale")
+            scale.fromValue = 1.0
+            scale.toValue = 0.01
+
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 1.0
+            fade.toValue = 0.0
+
+            let group = CAAnimationGroup()
+            group.animations = [scale, fade]
+            group.duration = 0.16
+            group.timingFunction = CAMediaTimingFunction(name: .easeIn)
+            group.fillMode = .forwards
+            group.isRemovedOnCompletion = false
+            badge.opacity = 0
+            badge.add(group, forKey: deleteBadgeFadeKey)
+            CATransaction.commit()
+        }
+    }
+}
+
 // MARK: - Core Animation Grid View
 /// 使用 Core Animation 实现的高性能网格视图，支持 120Hz ProMotion
 final class CAGridView: NSView, CALayerDelegate, NSDraggingSource {
@@ -129,6 +317,13 @@ final class CAGridView: NSView, CALayerDelegate, NSDraggingSource {
     var onReorderItems: ((Int, Int) -> Void)?               // 重新排序 (fromIndex, toIndex)
     var onReorderAppBatch: (([String], Int) -> Void)?       // 批量重排（按路径顺序）
     var onRequestNewPage: (() -> Void)?                     // 请求创建新页面
+    var onDeleteBadgeClicked: ((AppInfo) -> Void)?
+    var isJiggling: Bool = false {
+        didSet {
+            guard isJiggling != oldValue else { return }
+            updateJiggleAnimations()
+        }
+    }
     var contextMenuConfiguration = AppContextMenuConfiguration()
     /// Hidden apps among the current search results, marked with a badge.
     var hiddenResultAppPaths: Set<String> = [] {
@@ -571,13 +766,12 @@ final class CAGridView: NSView, CALayerDelegate, NSDraggingSource {
                 edgeBounceMotion = nil
             }
         } else {
-            let diff = targetScrollOffset - scrollOffset
-            let snapThreshold: CGFloat = 0.5
-            if abs(diff) > snapThreshold {
-                // 非时间控制：指数收敛，距离越远移动越快
-                let t: CGFloat = 0.18
-                scrollOffset += diff * t
-            } else {
+            let duration = max(0.36, animationDuration)
+            let progress = min(1.0, max(0.0, (CACurrentMediaTime() - scrollAnimationStartTime) / duration))
+            // Smooth non-springy macOS Launchpad cubic ease-out (frame-rate independent at 60Hz/120Hz)
+            let eased = CGFloat(1.0 - pow(1.0 - progress, 3.0))
+            scrollOffset = scrollAnimationStartOffset + (targetScrollOffset - scrollAnimationStartOffset) * eased
+            if progress >= 1.0 || abs(targetScrollOffset - scrollOffset) <= 0.5 {
                 scrollOffset = targetScrollOffset
                 scrollVelocity = 0
                 isScrollAnimating = false
@@ -702,6 +896,8 @@ final class CAGridView: NSView, CALayerDelegate, NSDraggingSource {
         let needsAnimation = animated && abs(scrollOffset - targetScrollOffset) > 0.5
         
         if needsAnimation && animationsEnabled {
+            scrollAnimationStartTime = CACurrentMediaTime()
+            scrollAnimationStartOffset = scrollOffset
             isScrollAnimating = true
             if let duration = revealDuration, duration.isFinite, duration > 0 {
                 layoutRevealPageMotion = LayoutRevealFeedback.PageMotion(

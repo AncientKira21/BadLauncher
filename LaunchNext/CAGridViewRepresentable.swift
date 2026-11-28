@@ -68,6 +68,13 @@ struct CAGridViewRepresentable: NSViewRepresentable {
         view.allowsBatchSelectionMode = allowsBatchSelection
         view.allowsItemDragging = allowsItemDragging
         view.hiddenResultAppPaths = hiddenResultAppPaths
+        view.isJiggling = appStore.isOptionJiggling
+        let storeRef = appStore
+        view.onDeleteBadgeClicked = { [weak storeRef] app in
+            DispatchQueue.main.async {
+                storeRef?.handleJiggleDeleteRequest(for: app)
+            }
+        }
 
         // Set current page BEFORE items to ensure correct initial position
         view.setInitialPage(appStore.currentPage)
@@ -114,9 +121,10 @@ struct CAGridViewRepresentable: NSViewRepresentable {
             // 可以在这里更新 FPS 显示
         }
 
-        view.onEmptyAreaClicked = {
-            // 点击空白区域关闭窗口
-            AppDelegate.shared?.hideWindow()
+        view.onEmptyAreaClicked = { [weak storeRef] in
+            if storeRef?.clickEmptySpaceToClose ?? true {
+                AppDelegate.shared?.hideWindow()
+            }
         }
 
         view.onContextMenuAction = { route in
@@ -231,6 +239,7 @@ struct CAGridViewRepresentable: NSViewRepresentable {
         nsView.allowsBatchSelectionMode = allowsBatchSelection
         nsView.allowsItemDragging = allowsItemDragging
         nsView.hiddenResultAppPaths = hiddenResultAppPaths
+        nsView.isJiggling = appStore.isOptionJiggling
 
         // 检查刷新触发器是否变化（文件夹创建/修改会触发）
         let triggerChanged = context.coordinator.lastGridRefreshTrigger != gridRefreshTrigger ||
@@ -311,7 +320,7 @@ struct CAGridViewRepresentable: NSViewRepresentable {
             localize: { [weak store] key in store?.localized(key.localizationKey) ?? key.localizationKey.rawValue },
             canShowInLayout: !allowsBatchSelection,
             showQuarantineRemovalAction: appStore.showQuarantineRemovalAction,
-            canUseConfiguredUninstallTool: appStore.uninstallToolAppURL != nil,
+            canUseConfiguredUninstallTool: true,
             allowsBatchSelection: allowsBatchSelection,
             folderQuickLaunchEnabled: appStore.folderQuickLaunchEnabled,
             orderedFolderQuickLaunchApps: { [weak store] folder in
@@ -322,6 +331,12 @@ struct CAGridViewRepresentable: NSViewRepresentable {
             },
             isHiddenApp: { [weak store] app in
                 store?.hiddenAppPaths.contains(app.url.path) ?? false
+            },
+            pageCount: { [weak store] in
+                store?.totalLayoutPages ?? 1
+            },
+            moveFolderTargets: { [weak store] in
+                store?.folders.map { AppContextMenuMoveFolderTarget(id: $0.id, name: $0.name) } ?? []
             }
         )
     }

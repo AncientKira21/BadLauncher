@@ -2,6 +2,7 @@ import SwiftUI
 import Combine
 import AppKit
 import CoreVideo
+import UniformTypeIdentifiers
 
 // MARK: - LaunchpadItem extension
 extension LaunchpadItem {
@@ -137,8 +138,13 @@ struct LaunchpadView: View {
     @StateObject private var backgroundImageController = BackgroundImageController()
     @Environment(\.colorScheme) private var colorScheme
     @State private var keyMonitor: Any?
+    @State private var optionHoldWorkItem: DispatchWorkItem?
+    @Namespace private var searchIconNamespace
     @State private var windowObserver: NSObjectProtocol?
+    @State private var windowClosingObserver: NSObjectProtocol?
     @State private var windowHiddenObserver: NSObjectProtocol?
+    @State private var windowInteractiveObserver: NSObjectProtocol?
+    @State private var chromeZoomScale: CGFloat = 1.0
     @State private var draggingItem: LaunchpadItem?
     /// Classic grid only; the CA grid runs its own edge bounce.
     @State private var pageEdgeBounceOffset: CGFloat = 0
@@ -232,7 +238,7 @@ struct LaunchpadView: View {
         if appStore.shouldShowOnboarding {
             return colorScheme == .dark ? 0.34 : 0.10
         }
-        return colorScheme == .dark ? 0.30 : 0.35
+        return colorScheme == .dark ? 0.24 : 0.35
     }
 
     private var onboardingLightFilterOpacity: Double {
@@ -328,7 +334,13 @@ struct LaunchpadView: View {
          .onChange(of: appStore.isSetting) { _, visible in
              if visible {
                  appStore.layoutRevealRequest = nil
+                 appStore.isOptionJiggling = false
                  cancelLegacyItemDrag()
+             }
+         }
+         .onChange(of: isSearchFieldFocused) { _, focused in
+             if focused {
+                 appStore.isOptionJiggling = false
              }
          }
          .onChange(of: appStore.openFolder?.id) { _, id in
@@ -339,6 +351,7 @@ struct LaunchpadView: View {
              cancelLegacyItemDrag()
          }
          .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+             appStore.isOptionJiggling = false
              cancelLegacyItemDrag()
          }
     }
@@ -506,6 +519,13 @@ struct LaunchpadView: View {
             backgroundImageController.clear()
          }
         .onChange(of: appStore.shouldShowOnboarding) { wasVisible, visible in
+            if visible {
+                isSearchFieldFocused = false
+                if !appStore.searchText.isEmpty {
+                    appStore.clearSearch()
+                }
+                cancelOptionHoldJiggle()
+            }
             if wasVisible && !visible {
                 if appStore.isInitialLoading {
                     postOnboardingGridOpacity = 0
@@ -573,7 +593,18 @@ struct LaunchpadView: View {
 
     private var launchpadBaseView: some View {
         ZStack {
-            LaunchpadBackgroundImageView(image: displayedBackgroundImage)
+            if let img = displayedBackgroundImage {
+                let blurred = WallpaperBlurCache.shared.blurredImage(for: img, intensity: appStore.wallpaperBlurIntensity)
+                GeometryReader { geo in
+                    Image(decorative: blurred, scale: 1.0)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .clipped()
+                }
+            } else {
+                LaunchpadBackgroundImageView(image: nil)
+            }
 
             launchpadBackdropLayer
 
@@ -588,7 +619,7 @@ struct LaunchpadView: View {
             launchpadMainContent(in: geo)
         }
         .padding()
-        .launchpadBackgroundStyle(effectiveBackgroundStyle,
+        .launchpadBackgroundStyle(displayedBackgroundImage != nil ? .unfiltered : effectiveBackgroundStyle,
                                   cornerRadius: appStore.isFullscreenMode ? 0 : 30,
                                   forcedColor: appStore.developmentBackgroundOverride.color,
                                   maskColor: appStore.backgroundMaskColor(for: colorScheme))
@@ -596,7 +627,9 @@ struct LaunchpadView: View {
 
     private var launchpadBackdropLayer: some View {
         ZStack {
-            Color.black.opacity(backdropOpacity)
+            if displayedBackgroundImage == nil {
+                Color.black.opacity(backdropOpacity)
+            }
             if onboardingLightFilterOpacity > 0 {
                 Color.white.opacity(onboardingLightFilterOpacity)
             }
@@ -651,7 +684,9 @@ struct LaunchpadView: View {
     }
 
     private func handleHeaderBackgroundTap() {
-        guard appStore.openFolder == nil,
+        guard appStore.clickEmptySpaceToClose,
+              !appStore.shouldShowOnboarding,
+              appStore.openFolder == nil,
               !appStore.isSetting,
               !appStore.isFolderNameEditing,
               draggingItem == nil else { return }
@@ -676,59 +711,173 @@ struct LaunchpadView: View {
                     }
             }
             ZStack {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundStyle(.secondary)
-                    TextField(appStore.localized(.searchPlaceholder), text: $appStore.searchText)
-                        .textFieldStyle(.plain)
-                }
-                .padding(.vertical, 8)
-                .padding(.horizontal, 12)
-                .liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 16, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-                )
-                .frame(maxWidth: 480)
-                .disabled(isFolderOpen)
-                .onChange(of: appStore.searchQuery) {
-                    guard !isFolderOpen, appStore.layoutRevealRequest == nil else { return }
-                    let query = appStore.searchQuery
-                    // 避免在视图更新周期内直接发布变化，推迟到下一循环
-                    let maxPageIndex = max(pages.count - 1, 0)
-                    DispatchQueue.main.async {
-                        guard appStore.searchQuery == query, appStore.layoutRevealRequest == nil else { return }
-                        appStore.currentPage = 0
-                        if appStore.currentPage > maxPageIndex {
-                            appStore.currentPage = maxPageIndex
-                        }
-                    }
-                    selectedIndex = filteredItems.isEmpty ? nil : 0
-                    isKeyboardNavigationActive = false
-                    clampSelection()
-                }
-                .focused($isSearchFieldFocused)
-                .frame(maxWidth: .infinity)
+                let controlStyle = resolvedWallpaperControlStyle
+                let controlForeground = controlStyle.map { AnyShapeStyle(($0.usesWhiteText ? Color.white : Color.black).opacity(0.78)) }
+                    ?? AnyShapeStyle(Color.white.opacity(0.78))
+                let borderHighlight = controlStyle.map { ($0.usesWhiteText ? Color.white : Color.black).opacity(0.22) }
+                    ?? Color.white.opacity(0.22)
 
-                HStack(spacing: 8) {
-                    Spacer()
-                    if appStore.showQuickRefreshButton {
-                        Button {
-                            appStore.refresh()
-                        } label: {
-                            toolbarSymbol("arrow.clockwise.circle")
+                if appStore.searchBarStyle == .classicMacOS || appStore.searchBarStyle == .classicLaunchpad {
+                    let isSearching = isSearchFieldFocused || !appStore.searchText.isEmpty
+                    let isClassicRect = appStore.searchBarStyle == .classicLaunchpad
+                    let fg = isClassicRect ? AnyShapeStyle(Color.white.opacity(0.72)) : controlForeground
+
+                    ZStack {
+                        if !isSearching {
+                            HStack(spacing: 6) {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: isClassicRect ? 12.5 : 13.5, weight: .medium))
+                                    .matchedGeometryEffect(id: "searchMagnifier", in: searchIconNamespace)
+                                Text(appStore.localized(.searchPlaceholder))
+                                    .font(.system(size: isClassicRect ? 13 : 13.5, weight: .regular))
+                                    .transition(.opacity)
+                            }
+                            .foregroundStyle(fg)
+                            .allowsHitTesting(false)
                         }
-                        .buttonStyle(.plain)
-                        .help(appStore.localized(.refresh))
+
+                        HStack(spacing: 8) {
+                            if isSearching {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.system(size: isClassicRect ? 12.5 : 13.5, weight: .medium))
+                                    .foregroundStyle(fg)
+                                    .matchedGeometryEffect(id: "searchMagnifier", in: searchIconNamespace)
+                            }
+
+                            TextField("", text: $appStore.searchText)
+                                .font(.system(size: isClassicRect ? 13 : 13.5, weight: .regular))
+                                .textFieldStyle(.plain)
+                                .opacity(isSearching ? 1 : 0.01)
+
+                            if !appStore.searchText.isEmpty {
+                                Button {
+                                    appStore.clearSearch()
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 14.5, weight: .regular))
+                                        .foregroundStyle(fg)
+                                        .frame(width: 16, height: 16)
+                                }
+                                .buttonStyle(.plain)
+                                .transition(.scale(scale: 0.7).combined(with: .opacity))
+                            }
+                        }
                     }
-                    Button {
-                        appStore.isSetting = true
-                    } label: {
-                        toolbarSymbol("ellipsis.circle")
+                    .frame(height: 18)
+                    .padding(.vertical, isClassicRect ? 5 : 7)
+                    .padding(.horizontal, isClassicRect ? 12 : 14)
+                    .background {
+                        if isClassicRect {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .fill(Color.white.opacity(0.08))
+                        } else {
+                            Color.clear.liquidGlass(in: Capsule(style: .continuous))
+                        }
                     }
-                    .buttonStyle(.plain)
+                    .overlay {
+                        if isClassicRect {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.32), lineWidth: 0.75)
+                        } else {
+                            Capsule(style: .continuous)
+                                .strokeBorder(borderHighlight, lineWidth: 0.75)
+                        }
+                    }
+                    .frame(maxWidth: isClassicRect ? 240 : 248)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard !isFolderOpen, !appStore.shouldShowOnboarding else { return }
+                        isSearchFieldFocused = true
+                    }
+                    .animation(.spring(response: 0.28, dampingFraction: 0.86), value: isSearching)
+                    .animation(.easeOut(duration: 0.14), value: appStore.searchText.isEmpty)
+                    .disabled(isFolderOpen || appStore.shouldShowOnboarding)
+                    .allowsHitTesting(!appStore.shouldShowOnboarding)
+                    .focused($isSearchFieldFocused)
+                } else {
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(controlForeground)
+
+                        TextField("Search Applications", text: $appStore.searchText)
+                            .font(.system(size: 13.5, weight: .regular))
+                            .textFieldStyle(.plain)
+
+                        if !appStore.searchText.isEmpty {
+                            Button {
+                                appStore.clearSearch()
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 15, weight: .regular))
+                                    .foregroundStyle(controlForeground)
+                                    .frame(width: 16, height: 16)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            if appStore.showQuickRefreshButton {
+                                Button {
+                                    appStore.refresh()
+                                } label: {
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(controlForeground)
+                                        .frame(width: 16, height: 16)
+                                }
+                                .buttonStyle(.plain)
+                            }
+
+                            Button {
+                                guard !appStore.shouldShowOnboarding else { return }
+                                appStore.isSetting = true
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                                    .font(.system(size: 16, weight: .regular))
+                                    .foregroundStyle(controlForeground)
+                                    .frame(width: 16, height: 16)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .frame(height: 18)
+                    .padding(.vertical, 9)
+                    .padding(.horizontal, 14)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(Color.black.opacity(0.28))
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5)
+                    )
+                    .frame(maxWidth: 244)
+                    .contentShape(Capsule(style: .continuous))
+                    .onTapGesture {
+                        guard !isFolderOpen, !appStore.shouldShowOnboarding else { return }
+                        isSearchFieldFocused = true
+                    }
+                    .disabled(isFolderOpen || appStore.shouldShowOnboarding)
+                    .allowsHitTesting(!appStore.shouldShowOnboarding)
+                    .focused($isSearchFieldFocused)
                 }
             }
+            .onChange(of: appStore.searchQuery) {
+                guard !isFolderOpen, appStore.layoutRevealRequest == nil else { return }
+                let query = appStore.searchQuery
+                // 避免在视图更新周期内直接发布变化，推迟到下一循环
+                let maxPageIndex = max(pages.count - 1, 0)
+                DispatchQueue.main.async {
+                    guard appStore.searchQuery == query, appStore.layoutRevealRequest == nil else { return }
+                    appStore.currentPage = 0
+                    if appStore.currentPage > maxPageIndex {
+                        appStore.currentPage = maxPageIndex
+                    }
+                }
+                selectedIndex = filteredItems.isEmpty ? nil : 0
+                isKeyboardNavigationActive = false
+                clampSelection()
+            }
+            .frame(maxWidth: .infinity)
             .padding(.top)
             .padding(.horizontal)
             .background(
@@ -757,12 +906,14 @@ struct LaunchpadView: View {
                     }
                 }
             )
-            .opacity(isFolderOpen ? 0.1 : 1)
+            .scaleEffect(chromeZoomScale)
+            .offset(y: -geo.size.height * 0.44 * (chromeZoomScale - 1))
+            .opacity(isFolderOpen ? 0 : 1)
             .allowsHitTesting(!isFolderOpen)
 
             // 保持原有上下留白，去掉可见的分割线
             Spacer()
-                .frame(height: 16)
+                .frame(height: 24)
 
             GeometryReader { gridGeo in
                 gridRegion(in: gridGeo,
@@ -780,9 +931,11 @@ struct LaunchpadView: View {
                                       backgroundStyle: resolvedWallpaperControlStyle) { index in
                     navigateToPage(index)
                 }
-                .padding(.top, CGFloat(indicatorTopPadding))
+                .padding(.top, 0)
                 .padding(.bottom, CGFloat(indicatorOffset))
-                .opacity(isFolderOpen ? 0.1 : 1)
+                .scaleEffect(chromeZoomScale)
+                .offset(y: geo.size.height * 0.39 * (chromeZoomScale - 1))
+                .opacity(isFolderOpen ? 0 : 1)
                 .allowsHitTesting(!isFolderOpen)
             }
 
@@ -827,24 +980,26 @@ struct LaunchpadView: View {
                             withAnimation(LNAnimations.springFast) { appStore.openFolder = nil }
                             if let folder = closingFolder,
                                let idx = filteredItems.firstIndex(of: .folder(folder)) {
-                                isKeyboardNavigationActive = true
+                                isKeyboardNavigationActive = false
                                 selectedIndex = idx
                                 let targetPage = idx / config.itemsPerPage
                                 if targetPage != appStore.currentPage { appStore.currentPage = targetPage }
                             }
-                            isSearchFieldFocused = true
+                            isSearchFieldFocused = false
+                            AppDelegate.shared?.launchpadWindow?.makeFirstResponder(nil)
                         }
                     }
             }
 
             if appStore.useCAGridRenderer {
                 CAFolderPresentation(appStore: appStore, controller: folderPresentation,
-                    iconSize: currentIconSize * CGFloat(min(max(appStore.iconScale, 0.6), 1.15)),
+                    iconSize: max(currentIconSize, 118),
                     onClose: { closePresentedFolder() }, onLaunchApp: { launchApp($0) },
                     backgroundLabelSample: resolvedBackgroundLabelSample,
                     backgroundLabelTints: backgroundLabelTints,
                     initialRevealAppPath: folderAppToReveal)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea()
             } else if let openFolder = appStore.openFolder {
                 GeometryReader { proxy in
                     let widthFactor: CGFloat = appStore.isFullscreenMode ? 0.7 : CGFloat(appStore.folderPopoverWidthFactor)
@@ -898,7 +1053,7 @@ struct LaunchpadView: View {
                             // 关闭后将键盘导航选中项切换到该文件夹
                             if let folder = closingFolder,
                                let idx = filteredItems.firstIndex(of: .folder(folder)) {
-                                isKeyboardNavigationActive = true
+                                isKeyboardNavigationActive = false
                                 selectedIndex = idx
                                 let targetPage = idx / config.itemsPerPage
                                 if targetPage != appStore.currentPage {
@@ -906,7 +1061,8 @@ struct LaunchpadView: View {
                                 }
                             }
                             // 关闭文件夹后恢复搜索框焦点
-                            isSearchFieldFocused = true
+                            isSearchFieldFocused = false
+                            AppDelegate.shared?.launchpadWindow?.makeFirstResponder(nil)
                         },
                         onLaunchApp: { app in
                             launchApp(app)
@@ -938,7 +1094,10 @@ struct LaunchpadView: View {
                         .frame(height: bottomPad)
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            if appStore.openFolder == nil && !appStore.isFolderNameEditing {
+                            guard !appStore.isFolderNameEditing else { return }
+                            if appStore.openFolder != nil {
+                                closePresentedFolder()
+                            } else {
                                 AppDelegate.shared?.hideWindow()
                             }
                         }
@@ -951,7 +1110,10 @@ struct LaunchpadView: View {
                         .frame(width: sidePad)
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            if appStore.openFolder == nil && !appStore.isFolderNameEditing {
+                            guard !appStore.isFolderNameEditing else { return }
+                            if appStore.openFolder != nil {
+                                closePresentedFolder()
+                            } else {
                                 AppDelegate.shared?.hideWindow()
                             }
                         }
@@ -960,7 +1122,10 @@ struct LaunchpadView: View {
                         .frame(width: sidePad)
                         .contentShape(Rectangle())
                         .onTapGesture {
-                            if appStore.openFolder == nil && !appStore.isFolderNameEditing {
+                            guard !appStore.isFolderNameEditing else { return }
+                            if appStore.openFolder != nil {
+                                closePresentedFolder()
+                            } else {
                                 AppDelegate.shared?.hideWindow()
                             }
                         }
@@ -986,7 +1151,7 @@ struct LaunchpadView: View {
         let appCountPerRow = config.columns
         let maxRowsPerPage = Int(ceil(Double(config.itemsPerPage) / Double(appCountPerRow)))
         let availableWidth = geo.size.width
-        let availableHeight = geo.size.height - (actualTopPadding + actualBottomPadding)
+        let availableHeight = geo.size.height
 
         let appHeight: CGFloat = {
             let totalRowSpacing = config.rowSpacing * CGFloat(maxRowsPerPage - 1)
@@ -1006,7 +1171,11 @@ struct LaunchpadView: View {
         if appStore.shouldShowOnboarding {
             let compactOnboardingLayout = geo.size.width < 960
             return AnyView(
-                FirstLaunchOnboardingPanel(appStore: appStore, compactLayout: compactOnboardingLayout)
+                FirstLaunchOnboardingPanel(
+                    appStore: appStore,
+                    compactLayout: compactOnboardingLayout,
+                    isSimulation: appStore.isSimulatingOnboarding
+                )
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     .padding(.top, max(8, actualTopPadding))
                     .padding(.bottom, max(12, actualBottomPadding))
@@ -1030,22 +1199,32 @@ struct LaunchpadView: View {
 
         if filteredItems.isEmpty && !appStore.searchQuery.isEmpty {
             return AnyView(
-                VStack(spacing: 20) {
-                    Image(systemName: "magnifyingglass")
-                        .font(.largeTitle)
-                        .foregroundStyle(.placeholder)
+                VStack(spacing: 26) {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .fill(Color.white.opacity(0.05))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                    .stroke(Color.white.opacity(0.32), lineWidth: 1.2)
+                            )
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 26, weight: .light))
+                            .foregroundStyle(Color.white.opacity(0.76))
+                    }
+                    .frame(width: 96, height: 96)
+
                     Text(appStore.localized(.noAppsFound))
-                        .font(.title)
-                        .foregroundStyle(.placeholder)
+                        .font(.system(size: 22, weight: .regular))
+                        .foregroundStyle(Color.white.opacity(0.78))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             )
         }
 
         if appStore.useCAGridRenderer {
-            let caInsets = NSEdgeInsets(top: actualTopPadding,
+            let caInsets = NSEdgeInsets(top: 0,
                                         left: 0,
-                                        bottom: actualBottomPadding,
+                                        bottom: 0,
                                         right: 0)
             let caItems: [LaunchpadItem] = filteredItems
             let externalDragSourceIndex: Int? = draggingItem.flatMap { filteredItems.firstIndex(of: $0) }
@@ -1362,12 +1541,13 @@ struct LaunchpadView: View {
         withAnimation(LNAnimations.springFast) { appStore.openFolder = nil }
         if let folder = closingFolder,
            let index = filteredItems.firstIndex(where: { $0.id == "folder_\(folder.id)" }) {
-            isKeyboardNavigationActive = true
+            isKeyboardNavigationActive = false
             selectedIndex = index
             let page = index / max(1, config.itemsPerPage)
             if page != appStore.currentPage { appStore.currentPage = page }
         }
-        isSearchFieldFocused = true
+        isSearchFieldFocused = false
+        AppDelegate.shared?.launchpadWindow?.makeFirstResponder(nil)
     }
 
     private func launchApp(_ app: AppInfo) {
@@ -1597,13 +1777,19 @@ struct LaunchpadView: View {
 private struct FirstLaunchOnboardingPanel: View {
     @ObservedObject var appStore: AppStore
     let compactLayout: Bool
+    var isSimulation: Bool = false
     @State private var currentStep: Int = 0
     @State private var movingForward: Bool = true
     @State private var isImportingSystem = false
     @State private var isApplyingPreset = false
+    @State private var isImportingLaunchOS = false
+    @State private var isImportingBackup = false
+    @State private var isImportingLMY = false
+    @State private var isImportingDBFolder = false
     @State private var statusMessage: String?
     @State private var statusIsError = false
     @State private var nativeImportAvailable: Bool = true
+    @State private var launchOSImportAvailable: Bool = false
     @State private var hasCheckedNativeImport: Bool = false
     @State private var hasTriggeredBackgroundPreparation = false
 
@@ -1616,20 +1802,20 @@ private struct FirstLaunchOnboardingPanel: View {
                     stepSidebar
                 }
 
-                ZStack {
+                ZStack(alignment: .topLeading) {
                     stepView(for: currentStep)
                         .id(currentStep)
                         .transition(stepTransition)
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: stepContentHeight)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(height: stepContentHeight, alignment: .top)
             }
 
             statusInlineRow
             footerView
         }
         .padding(compactLayout ? 16 : 20)
-        .frame(maxWidth: compactLayout ? 680 : 760, alignment: .leading)
+        .frame(maxWidth: compactLayout ? 680 : 880, alignment: .leading)
         .task {
             evaluateNativeImportAvailabilityIfNeeded()
         }
@@ -1720,7 +1906,7 @@ private struct FirstLaunchOnboardingPanel: View {
     private var footerView: some View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(appStore.localized(.onboardingFlowPoweredBy))
+                Text("Ancient Kira")
                     .font(.system(size: compactLayout ? 10 : 11, weight: .medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -1779,29 +1965,79 @@ private struct FirstLaunchOnboardingPanel: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(.secondary)
 
-                LazyVGrid(columns: setupChoiceColumns, spacing: 12) {
-                    setupChoiceCard(
-                        title: appStore.localized(.onboardingFlowLayoutOptionATitle),
-                        subtitle: appStore.localized(.onboardingFlowLayoutOptionASubtitle),
-                        detail: nativeImportAvailable ? appStore.localized(.onboardingFlowLayoutOptionADetail) : appStore.localized(.onboardingFlowLayoutOptionAUnavailableDetail),
-                        icon: "square.and.arrow.down.on.square.fill",
-                        buttonTitle: nativeImportAvailable ? appStore.localized(.onboardingFlowLayoutOptionAButton) : appStore.localized(.onboardingFlowLayoutOptionAUnavailableButton),
-                        loading: isImportingSystem,
-                        enabled: nativeImportAvailable,
-                        action: importFromSystemLaunchpad
-                    )
+                ScrollView(.vertical, showsIndicators: true) {
+                    LazyVGrid(columns: setupChoiceColumns, spacing: 12) {
+                        setupChoiceCard(
+                            title: appStore.localized(.onboardingFlowLayoutOptionATitle),
+                            subtitle: appStore.localized(.onboardingFlowLayoutOptionASubtitle),
+                            detail: nativeImportAvailable ? appStore.localized(.onboardingFlowLayoutOptionADetail) : appStore.localized(.onboardingFlowLayoutOptionAUnavailableDetail),
+                            icon: "square.and.arrow.down.on.square.fill",
+                            buttonTitle: nativeImportAvailable ? appStore.localized(.onboardingFlowLayoutOptionAButton) : appStore.localized(.onboardingFlowLayoutOptionAUnavailableButton),
+                            loading: isImportingSystem,
+                            enabled: nativeImportAvailable,
+                            action: importFromSystemLaunchpad
+                        )
 
-                    setupChoiceCard(
-                        title: appStore.localized(.onboardingFlowLayoutOptionBTitle),
-                        subtitle: appStore.localized(.onboardingFlowLayoutOptionBSubtitle),
-                        detail: appStore.localized(.onboardingFlowLayoutOptionBDetail),
-                        icon: "square.grid.3x3.topleft.filled",
-                        buttonTitle: appStore.localized(.onboardingFlowLayoutOptionBButton),
-                        loading: isApplyingPreset,
-                        enabled: true,
-                        action: applyClassicLayoutPreset
-                    )
+                        setupChoiceCard(
+                            title: appStore.localized(.onboardingFlowLayoutOptionBTitle),
+                            subtitle: appStore.localized(.onboardingFlowLayoutOptionBSubtitle),
+                            detail: appStore.localized(.onboardingFlowLayoutOptionBDetail),
+                            icon: "square.grid.3x3.topleft.filled",
+                            buttonTitle: appStore.localized(.onboardingFlowLayoutOptionBButton),
+                            loading: isApplyingPreset,
+                            enabled: true,
+                            action: applyClassicLayoutPreset
+                        )
+
+                        setupChoiceCard(
+                            title: "Option C",
+                            subtitle: "Import from LaunchOS",
+                            detail: launchOSImportAvailable
+                                ? "Bring over your pages, apps, and folders from LaunchOS."
+                                : "LaunchOS database was not found on this Mac.",
+                            icon: "arrow.down.doc.fill",
+                            buttonTitle: launchOSImportAvailable ? "Import LaunchOS" : "Not available",
+                            loading: isImportingLaunchOS,
+                            enabled: launchOSImportAvailable,
+                            action: importFromLaunchOS
+                        )
+
+                        setupChoiceCard(
+                            title: "Option D",
+                            subtitle: "Import Backup",
+                            detail: "Restore a LaunchNext or BadLauncher backup folder from another Mac.",
+                            icon: "externaldrive.badge.timemachine",
+                            buttonTitle: "Choose Backup...",
+                            loading: isImportingBackup,
+                            enabled: true,
+                            action: importFromBackupFolder
+                        )
+
+                        setupChoiceCard(
+                            title: "Option E",
+                            subtitle: "Launchpad Manager Layout",
+                            detail: "Import a saved Launchpad Manager (.lmy) layout file.",
+                            icon: "doc.zipper",
+                            buttonTitle: "Choose .lmy...",
+                            loading: isImportingLMY,
+                            enabled: true,
+                            action: importFromLMYFile
+                        )
+
+                        setupChoiceCard(
+                            title: "Option F",
+                            subtitle: "Launchpad Database Folder",
+                            detail: "Import a folder with macOS Launchpad db, db-shm, and db-wal files.",
+                            icon: "cylinder.split.1x2.fill",
+                            buttonTitle: "Choose Folder...",
+                            loading: isImportingDBFolder,
+                            enabled: true,
+                            action: importFromLaunchpadDBFolder
+                        )
+                    }
+                    .padding(.vertical, 2)
                 }
+                .frame(maxHeight: 380)
 
                 HStack {
                     Spacer()
@@ -1823,6 +2059,7 @@ private struct FirstLaunchOnboardingPanel: View {
                  icon: "command.circle.fill") {
             Button(appStore.localized(.onboardingFlowShortcutStepButton)) {
                 DispatchQueue.main.async {
+                    appStore.requestedSettingsSectionRawValue = "shortcuts"
                     appStore.isSetting = true
                 }
             }
@@ -2110,6 +2347,9 @@ private struct FirstLaunchOnboardingPanel: View {
 
         let available = NativeLaunchpadImporter.hasImportableNativeLaunchpadDatabase()
         nativeImportAvailable = available
+        let launchOSDBPath = (NSHomeDirectory() as NSString)
+            .appendingPathComponent("Library/Application Support/LaunchOS/LaunchOS.sqlite")
+        launchOSImportAvailable = FileManager.default.fileExists(atPath: launchOSDBPath)
     }
 
     private func triggerBackgroundPreparationIfNeeded() {
@@ -2121,12 +2361,12 @@ private struct FirstLaunchOnboardingPanel: View {
     private var shouldShowStepSidebar: Bool { currentStep != lastStep }
     private var stepContentHeight: CGFloat {
         if currentStep == 1 {
-            return compactLayout ? 360 : 390
+            return compactLayout ? 540 : 520
         }
         return compactLayout ? 250 : 290
     }
     private var lastStep: Int { 3 }
-    private var isBusy: Bool { isImportingSystem || isApplyingPreset }
+    private var isBusy: Bool { isImportingSystem || isApplyingPreset || isImportingLaunchOS || isImportingBackup || isImportingLMY || isImportingDBFolder }
 
     private struct StepMotionModifier: ViewModifier {
         let offsetX: CGFloat
@@ -2164,6 +2404,124 @@ private struct FirstLaunchOnboardingPanel: View {
         isApplyingPreset = false
         if success {
             goToStep(2)
+        }
+    }
+
+    private func importFromLaunchOS() {
+        guard !isBusy else { return }
+        isImportingLaunchOS = true
+        Task {
+            let result = await appStore.importFromLaunchOS()
+            await MainActor.run {
+                statusMessage = result.message
+                statusIsError = !result.success
+                isImportingLaunchOS = false
+                if result.success {
+                    goToStep(2)
+                }
+            }
+        }
+    }
+
+    private func importFromBackupFolder() {
+        guard !isBusy else { return }
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Import"
+        panel.message = "Choose a LaunchNext or BadLauncher backup folder."
+
+        let response = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return panel.runModal()
+        }
+        AppDelegate.shared?.launchpadWindow?.makeKeyAndOrderFront(nil)
+
+        guard response == .OK, let url = panel.url else {
+            return
+        }
+
+        isImportingBackup = true
+        let result = appStore.importBackupFolder(from: url)
+        statusMessage = result.message
+        statusIsError = !result.success
+        isImportingBackup = false
+        if result.success {
+            goToStep(2)
+        }
+    }
+
+    private func importFromLMYFile() {
+        guard !isBusy else { return }
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = ["lmy", "zip", "db"].compactMap { UTType(filenameExtension: $0) }
+        panel.prompt = "Import"
+        panel.message = "Choose a Launchpad Manager Layout (.lmy) file."
+
+        let response = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return panel.runModal()
+        }
+        AppDelegate.shared?.launchpadWindow?.makeKeyAndOrderFront(nil)
+
+        guard response == .OK, let url = panel.url else {
+            return
+        }
+
+        isImportingLMY = true
+        Task {
+            let result = await appStore.importFromLegacyLaunchpadArchive(url: url)
+            await MainActor.run {
+                statusMessage = result.message
+                statusIsError = !result.success
+                isImportingLMY = false
+                if result.success {
+                    goToStep(2)
+                }
+            }
+        }
+    }
+
+    private func importFromLaunchpadDBFolder() {
+        guard !isBusy else { return }
+
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Import"
+        panel.message = "Choose a folder containing macOS Launchpad db, db-shm, and db-wal files."
+
+        let response = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return panel.runModal()
+        }
+        AppDelegate.shared?.launchpadWindow?.makeKeyAndOrderFront(nil)
+
+        guard response == .OK, let url = panel.url else {
+            return
+        }
+
+        isImportingDBFolder = true
+        Task {
+            let result = await appStore.importFromLaunchpadDBFolder(url: url)
+            await MainActor.run {
+                statusMessage = result.message
+                statusIsError = !result.success
+                isImportingDBFolder = false
+                if result.success {
+                    goToStep(2)
+                }
+            }
         }
     }
 }
@@ -2415,10 +2773,50 @@ extension LaunchpadView {
         }
         windowObserver = NotificationCenter.default.addObserver(forName: .launchpadWindowShown, object: nil, queue: .main) { _ in
             isWindowVisible = true
+            appStore.applyReturnToMainPagePolicyIfNeeded()
             refreshBackgroundImage(reason: .windowShown)
             isKeyboardNavigationActive = false
             selectedIndex = 0
-            isSearchFieldFocused = true
+            isSearchFieldFocused = false
+            DispatchQueue.main.async {
+                AppDelegate.shared?.launchpadWindow?.makeFirstResponder(nil)
+            }
+            if appStore.enableWindowOpenAnimation {
+                chromeZoomScale = 1.08
+                withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28)) {
+                    chromeZoomScale = 1.0
+                }
+                MainActor.assumeIsolated {
+                    folderPresentation.backdrop?.animateLaunchpadZoom(opening: true, duration: 0.28)
+                }
+            }
+        }
+        if let observer = windowClosingObserver {
+            NotificationCenter.default.removeObserver(observer)
+            windowClosingObserver = nil
+        }
+        windowClosingObserver = NotificationCenter.default.addObserver(forName: .launchpadWindowClosing, object: nil, queue: .main) { _ in
+            cancelOptionHoldJiggle()
+            if appStore.enableWindowOpenAnimation {
+                withAnimation(.timingCurve(0.32, 0.0, 0.67, 1.0, duration: 0.22)) {
+                    chromeZoomScale = 1.08
+                }
+                MainActor.assumeIsolated {
+                    folderPresentation.backdrop?.animateLaunchpadZoom(opening: false, duration: 0.22)
+                }
+            }
+        }
+        if let observer = windowInteractiveObserver {
+            NotificationCenter.default.removeObserver(observer)
+            windowInteractiveObserver = nil
+        }
+        windowInteractiveObserver = NotificationCenter.default.addObserver(forName: .launchpadWindowInteractiveProgress, object: nil, queue: .main) { note in
+            guard let progress = note.userInfo?["progress"] as? CGFloat else { return }
+            let clamped = min(1, max(0, progress))
+            chromeZoomScale = 1.08 - 0.08 * clamped
+            MainActor.assumeIsolated {
+                folderPresentation.backdrop?.setInteractiveLaunchpadProgress(clamped)
+            }
         }
     }
     
@@ -2430,9 +2828,13 @@ extension LaunchpadView {
         windowHiddenObserver = NotificationCenter.default.addObserver(forName: .launchpadWindowHidden, object: nil, queue: .main) { _ in
             cancelLegacyItemDrag()
             isWindowVisible = false
+            cancelOptionHoldJiggle()
+            appStore.recordWindowHiddenForReturnToMainPage()
+            chromeZoomScale = 1.0
             appStore.layoutRevealRequest = nil
             MainActor.assumeIsolated {
                 folderPresentation.dismissImmediately()
+                folderPresentation.backdrop?.resetLaunchpadZoom()
                 backgroundImageController.windowDidHide()
             }
             selectedIndex = 0
@@ -2445,14 +2847,73 @@ extension LaunchpadView {
         }
     }
 
+    private func cancelOptionHoldJiggle() {
+        optionHoldWorkItem?.cancel()
+        optionHoldWorkItem = nil
+        if appStore.isOptionJiggling {
+            appStore.isOptionJiggling = false
+        }
+    }
+
     private func setupKeyHandlers() {
         if let monitor = keyMonitor { NSEvent.removeMonitor(monitor) }
-        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown]) { event in
-            handleKeyEvent(event)
+        keyMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.keyDown, .flagsChanged, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp]
+        ) { event in
+            switch event.type {
+            case .flagsChanged, .leftMouseDown, .leftMouseUp, .rightMouseDown, .rightMouseUp:
+                let optionHeld = AppStore.isPhysicalOptionKeyDown
+                let canJiggle = optionHeld
+                    && appStore.optionHoldToUninstallEnabled
+                    && isWindowVisible
+                    && !appStore.isSetting
+                    && !isSearchFieldFocused
+                if canJiggle {
+                    if appStore.optionHoldInstantShake {
+                        optionHoldWorkItem?.cancel()
+                        optionHoldWorkItem = nil
+                        if !appStore.isOptionJiggling {
+                            appStore.isOptionJiggling = true
+                        }
+                    } else if !appStore.isOptionJiggling && optionHoldWorkItem == nil {
+                        let work = DispatchWorkItem {
+                            optionHoldWorkItem = nil
+                            guard AppStore.isPhysicalOptionKeyDown,
+                                  appStore.optionHoldToUninstallEnabled,
+                                  isWindowVisible,
+                                  !appStore.isSetting,
+                                  !isSearchFieldFocused else { return }
+                            appStore.isOptionJiggling = true
+                        }
+                        optionHoldWorkItem = work
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: work)
+                    }
+                } else {
+                    cancelOptionHoldJiggle()
+                }
+                return event
+            default:
+                return handleKeyEvent(event)
+            }
         }
     }
 
     private func handleKeyEvent(_ event: NSEvent) -> NSEvent? {
+        let cleanMods = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        if appStore.shouldShowOnboarding {
+            if cleanMods == .command && (event.charactersIgnoringModifiers == "," || event.keyCode == 43) {
+                return nil
+            }
+            return event
+        }
+        if cleanMods == .command && (event.charactersIgnoringModifiers == "," || event.keyCode == 43) {
+            if !appStore.isSetting {
+                appStore.openFolder = nil
+                appStore.isSetting = true
+            }
+            return nil
+        }
+
         if isFolderOpen {
             if event.keyCode == 53 { // esc
                 let closingFolder = appStore.openFolder
@@ -2461,15 +2922,15 @@ extension LaunchpadView {
                 }
                 if let folder = closingFolder,
                    let idx = filteredItems.firstIndex(of: .folder(folder)) {
-                    isKeyboardNavigationActive = true
+                    isKeyboardNavigationActive = false
                     selectedIndex = idx
                     let targetPage = idx / config.itemsPerPage
                     if targetPage != appStore.currentPage {
                         appStore.currentPage = targetPage
                     }
                 }
-                // 关闭文件夹后恢复搜索框焦点
-                isSearchFieldFocused = true
+                isSearchFieldFocused = false
+                AppDelegate.shared?.launchpadWindow?.makeFirstResponder(nil)
                 return nil
             }
             return event
@@ -3427,7 +3888,7 @@ struct GridConfig {
     var rowSpacing: CGFloat { rowSpacingValue }
 
     let maxBounce: CGFloat = 80
-    let pageSpacing: CGFloat = 80
+    let pageSpacing: CGFloat = 280
 
     struct PageNavigation {
         let edgeFlipMargin: CGFloat = 15
@@ -3439,9 +3900,9 @@ struct GridConfig {
     let pageNavigation = PageNavigation()
     let folderCreateDwell: TimeInterval = 0
     
-    var horizontalPadding: CGFloat { isFullscreen ? 0.04 : 0 }
-    var topPadding: CGFloat { isFullscreen ? 0.035 : 0 }
-    var bottomPadding: CGFloat { isFullscreen ? 0.06 : 0 }
+    var horizontalPadding: CGFloat { isFullscreen ? 0.066 : 0 }
+    var topPadding: CGFloat { isFullscreen ? 0.028 : 0 }
+    var bottomPadding: CGFloat { isFullscreen ? 0.100 : 0 }
     
     var gridItems: [GridItem] {
         Array(repeating: GridItem(.flexible(), spacing: columnSpacing), count: columns)

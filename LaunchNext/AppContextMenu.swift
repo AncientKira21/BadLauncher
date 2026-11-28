@@ -6,8 +6,24 @@ typealias AppContextMenuRoute = LaunchNextContextMenuCore.AppContextMenuRoute<Ap
 typealias AppContextMenuInvocation = LaunchNextContextMenuCore.AppContextMenuInvocation<AppInfo, FolderInfo>
 
 extension AppContextMenuTitleKey {
+    var defaultDisplayTitle: String {
+        switch self {
+        case .openApp: return "Open"
+        case .showInFinder: return "Show in Finder"
+        case .addAppToDock: return "Add App to Dock"
+        case .moveTo: return "Move to"
+        case .hideApp: return "Hide"
+        case .unhideApp: return "Unhide"
+        case .getInfo: return "Get Info"
+        case .renameApp: return "Rename"
+        default: return localizationKey.rawValue
+        }
+    }
+
     var localizationKey: LocalizationKey {
         switch self {
+        case .openApp, .addAppToDock, .moveTo, .getInfo, .renameApp:
+            return .contextMenuShowInFinder
         case .showInLayout:
             return .contextMenuShowInLayout
         case .showInFinder:
@@ -39,7 +55,7 @@ extension AppContextMenuTitleKey {
 }
 
 struct AppContextMenuConfiguration {
-    var localize: (AppContextMenuTitleKey) -> String = { $0.localizationKey.rawValue }
+    var localize: (AppContextMenuTitleKey) -> String = { $0.defaultDisplayTitle }
     var canShowInLayout = false
     var showQuarantineRemovalAction = false
     var canUseConfiguredUninstallTool = false
@@ -53,6 +69,8 @@ struct AppContextMenuConfiguration {
     var isOpenFolderAppPinned: (AppInfo) -> Bool = { _ in false }
     /// Whether an app is a hidden app shown only as a search result.
     var isHiddenApp: (AppInfo) -> Bool = { _ in false }
+    var pageCount: () -> Int = { 1 }
+    var moveFolderTargets: () -> [AppContextMenuMoveFolderTarget] = { [] }
 
     func capabilities(
         for target: AppContextMenuTarget,
@@ -68,7 +86,9 @@ struct AppContextMenuConfiguration {
             isBatchSelectionActive: isBatchSelectionActive,
             folderQuickLaunchEnabled: folderQuickLaunchEnabled,
             folderQuickLaunchPinningEnabled: folderQuickLaunchPinningEnabled,
-            isHiddenApp: app.map(isHiddenApp) ?? false
+            isHiddenApp: app.map(isHiddenApp) ?? false,
+            pageCount: pageCount(),
+            moveFolderTargets: moveFolderTargets()
         )
 
         if target == .folder, folderQuickLaunchEnabled, let folder {
@@ -86,7 +106,12 @@ struct AppContextMenuConfiguration {
     func title(for title: AppContextMenuTitle) -> String {
         switch title {
         case .localized(let key):
-            return localize(key)
+            switch key {
+            case .openApp, .showInFinder, .addAppToDock, .moveTo, .hideApp, .unhideApp, .getInfo, .renameApp:
+                return key.defaultDisplayTitle
+            default:
+                return localize(key)
+            }
         case .verbatim(let title):
             return title
         }
@@ -103,12 +128,53 @@ private final class LaunchNextContextMenuRouteHandler: AppContextMenuRouteHandli
         self.launchApp = launchApp
     }
 
+    func openApp(_ app: AppInfo) {
+        if let launchApp {
+            launchApp(app)
+        } else {
+            AppDelegate.shared?.hideWindow()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+                if !NSWorkspace.shared.open(app.url) {
+                    NSSound.beep()
+                }
+            }
+        }
+    }
+
     func showInLayout(_ app: AppInfo) {
         if !appStore.requestShowInLayout(app) { NSSound.beep() }
     }
 
     func showInFinder(_ app: AppInfo) {
         if !appStore.showAppInFinder(app) { NSSound.beep() }
+    }
+
+    func addAppToDock(_ app: AppInfo) {
+        appStore.addAppToDock(app)
+    }
+
+    func moveToPage(_ app: AppInfo, fromFolderID: String?, page: Int) {
+        appStore.moveApp(app, fromFolderID: fromFolderID, toPage: page)
+    }
+
+    func moveToNewPage(_ app: AppInfo, fromFolderID: String?) {
+        appStore.moveAppToNewPage(app, fromFolderID: fromFolderID)
+    }
+
+    func moveToFolder(_ app: AppInfo, fromFolderID: String?, folderID: String) {
+        appStore.moveApp(app, fromFolderID: fromFolderID, toFolderID: folderID)
+    }
+
+    func removeFromFolder(_ app: AppInfo, folderID: String) {
+        appStore.moveAppOutOfFolder(app, folderID: folderID)
+    }
+
+    func getInfo(_ app: AppInfo) {
+        appStore.showGetInfo(for: app)
+    }
+
+    func renameApp(_ app: AppInfo) {
+        appStore.promptRenameApp(app)
     }
 
     func copyPath(_ app: AppInfo) {
@@ -128,7 +194,11 @@ private final class LaunchNextContextMenuRouteHandler: AppContextMenuRouteHandli
     }
 
     func uninstallWithConfiguredTool(_ app: AppInfo) {
-        if !appStore.openConfiguredUninstallTool(for: app) { NSSound.beep() }
+        if appStore.uninstallToolAppURL != nil {
+            if !appStore.openConfiguredUninstallTool(for: app) { NSSound.beep() }
+        } else {
+            appStore.handleJiggleDeleteRequest(for: app)
+        }
     }
 
     func startBatchSelection() {

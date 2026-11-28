@@ -3,17 +3,152 @@ import AppKit
 import SwiftData
 import Combine
 import QuartzCore
+import CoreImage
+import Darwin
 import Carbon
 import Carbon.HIToolbox
 
+final class MenuBarAlphaController {
+    static let shared = MenuBarAlphaController()
+
+    private typealias MainConnectionFn = @convention(c) () -> Int32
+    private typealias SetMenuBarInsetAndAlphaFn = @convention(c) (Int32, Double, Double, Float) -> Int32
+
+    private let mainConnection: MainConnectionFn?
+    private let setMenuBarInsetAndAlpha: SetMenuBarInsetAndAlphaFn?
+    private var currentAlpha: Float = 1.0
+    private var animationTimer: DispatchSourceTimer?
+
+    private init() {
+        if let handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY) {
+            mainConnection = dlsym(handle, "CGSMainConnectionID").map { unsafeBitCast($0, to: MainConnectionFn.self) }
+            setMenuBarInsetAndAlpha = dlsym(handle, "CGSSetMenuBarInsetAndAlpha").map { unsafeBitCast($0, to: SetMenuBarInsetAndAlphaFn.self) }
+        } else {
+            mainConnection = nil
+            setMenuBarInsetAndAlpha = nil
+        }
+    }
+
+    func setAlpha(_ alpha: Float) {
+        stopAnimation()
+        applyAlpha(alpha)
+    }
+
+    func animateAlpha(to target: Float, duration: TimeInterval) {
+        stopAnimation()
+        let clampedTarget = min(1.0, max(0.0, target))
+        let startAlpha = currentAlpha
+        guard duration > 0.01, abs(clampedTarget - startAlpha) > 0.005 else {
+            applyAlpha(clampedTarget)
+            return
+        }
+
+        let startTime = CACurrentMediaTime()
+        let timer = DispatchSource.makeTimerSource(queue: .main)
+        timer.schedule(deadline: .now(), repeating: .milliseconds(8))
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            let elapsed = CACurrentMediaTime() - startTime
+            let t = min(1.0, max(0.0, elapsed / duration))
+            let eased = Float(1.0 - pow(1.0 - t, 3.0))
+            let value = startAlpha + (clampedTarget - startAlpha) * eased
+            self.applyAlpha(value)
+            if t >= 1.0 {
+                self.stopAnimation()
+            }
+        }
+        animationTimer = timer
+        timer.resume()
+    }
+
+    private func stopAnimation() {
+        animationTimer?.cancel()
+        animationTimer = nil
+    }
+
+    private func applyAlpha(_ alpha: Float) {
+        let clamped = min(1.0, max(0.0, alpha))
+        currentAlpha = clamped
+        guard let mainConnection, let setMenuBarInsetAndAlpha else { return }
+        _ = setMenuBarInsetAndAlpha(mainConnection(), 0.0, 1.0, clamped)
+    }
+}
+
+final class WallpaperBlurCache {
+    static let shared = WallpaperBlurCache()
+
+    private let ciContext = CIContext(options: [
+        .useSoftwareRenderer: false,
+        .cacheIntermediates: false
+    ])
+    private var cachedSourceID: ObjectIdentifier?
+    private var cachedQuantizedIntensity: Int = -1
+    private var cachedBlurredImage: CGImage?
+    private let lock = NSLock()
+
+    func blurredImage(for source: CGImage, intensity: Double = 0.78) -> CGImage {
+        let sourceID = ObjectIdentifier(source)
+        let clampedIntensity = max(0.0, min(1.0, intensity))
+        let quantized = Int((clampedIntensity * 100.0).rounded())
+        lock.lock()
+        if cachedSourceID == sourceID, cachedQuantizedIntensity == quantized, let cached = cachedBlurredImage {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
+        let srcW = CGFloat(source.width)
+        let srcH = CGFloat(source.height)
+        let maxDim: CGFloat = 1280
+        let scale = min(1.0, maxDim / max(srcW, srcH))
+        let outW = max(1, (srcW * scale).rounded())
+        let outH = max(1, (srcH * scale).rounded())
+        let outRect = CGRect(x: 0, y: 0, width: outW, height: outH)
+
+        var ciImage = CIImage(cgImage: source)
+        if scale < 1.0 {
+            ciImage = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        }
+
+        // Match Launchpad.app's frosted wallpaper blur (~23pt sigma at default 0.78 intensity)
+        let blurSigma = CGFloat(clampedIntensity) * 22.5 * (outW / 1280.0)
+        let blurred: CIImage
+        if blurSigma > 0.25 {
+            blurred = ciImage
+                .clampedToExtent()
+                .applyingGaussianBlur(sigma: Double(blurSigma))
+                .cropped(to: outRect)
+        } else {
+            blurred = ciImage.cropped(to: outRect)
+        }
+
+        let scrim = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0.24)).cropped(to: outRect)
+        let composited = scrim.composited(over: blurred).cropped(to: outRect)
+
+        let result = ciContext.createCGImage(composited, from: outRect) ?? source
+        lock.lock()
+        cachedSourceID = sourceID
+        cachedQuantizedIntensity = quantized
+        cachedBlurredImage = result
+        lock.unlock()
+        return result
+    }
+}
+
 extension Notification.Name {
     static let launchpadWindowShown = Notification.Name("LaunchpadWindowShown")
+    static let launchpadWindowClosing = Notification.Name("LaunchpadWindowClosing")
     static let launchpadWindowHidden = Notification.Name("LaunchpadWindowHidden")
+    static let launchpadWindowInteractiveProgress = Notification.Name("LaunchpadWindowInteractiveProgress")
+    static let launchpadWallpaperImageDidChange = Notification.Name("LaunchpadWallpaperImageDidChange")
 }
 
 class BorderlessWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        frameRect
+    }
 }
 
 @main
@@ -171,7 +306,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
 
         stopCLIEndpointMonitor()
 
-        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "io.roversx.launchnext.cli.endpoint-monitor"))
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "com.ancientkira.badlauncher.cli.endpoint-monitor"))
         var failureCount = 0
         timer.schedule(deadline: .now() + .seconds(1), repeating: .seconds(1))
         timer.setEventHandler { [weak self] in
@@ -1448,40 +1583,44 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
     }
 
     private func bindSystemUIVisibility() {
-        Publishers.CombineLatest3(
+        Publishers.CombineLatest4(
             appStore.$hideDock.removeDuplicates(),
             appStore.$hideMenuBar.removeDuplicates(),
-            appStore.$isFullscreenMode.removeDuplicates()
+            appStore.$isFullscreenMode.removeDuplicates(),
+            appStore.$openFolder.map { $0 != nil }.removeDuplicates()
         )
             .receive(on: RunLoop.main)
-            .sink { [weak self] _, _, _ in
+            .sink { [weak self] _, _, _, _ in
                 self?.updateSystemUIVisibility()
             }
             .store(in: &cancellables)
     }
 
     func updateSystemUIVisibility() {
-        let shouldHideDock = appStore.hideDock && windowIsVisible
-        let shouldHideMenuBar = appStore.hideMenuBar && appStore.isFullscreenMode && windowIsVisible
+        let isFolderOpen = appStore.openFolder != nil
+        let shouldSlideHideDock = (appStore.hideDock || isFolderOpen) && windowIsVisible
+        let shouldHideMenuBar = appStore.hideMenuBar && appStore.isFullscreenMode && windowIsVisible && activeModalDialogCount == 0
         var options: NSApplication.PresentationOptions = []
-        if shouldHideMenuBar {
-            options.insert(.hideDock)
-            options.insert(.hideMenuBar)
-        } else if shouldHideDock {
+        if shouldSlideHideDock {
+            // Slides the macOS Dock smoothly downward when a folder opens (or hideDock is on),
+            // and slides it smoothly back up when the folder closes.
             options.insert(.autoHideDock)
         }
         if options != NSApp.presentationOptions {
             NSApp.presentationOptions = options
+        }
+        if !isAnimatingWindow {
+            MenuBarAlphaController.shared.setAlpha(shouldHideMenuBar ? 0.0 : 1.0)
         }
         updateWindowLevelForSystemUI()
     }
 
     private func updateWindowLevelForSystemUI() {
         guard let window else { return }
-        let shouldCoverMenuBar = appStore.hideMenuBar && appStore.isFullscreenMode && windowIsVisible
-            && activeModalDialogCount == 0
-        let targetLevel: NSWindow.Level = shouldCoverMenuBar
-            ? NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
+        // Keep the main Launchpad window just below the Dock (level 19 vs Dock 20)
+        // so the Dock stays visible on normal Launchpad and slides down natively for folders.
+        let targetLevel: NSWindow.Level = (appStore.isFullscreenMode && windowIsVisible && activeModalDialogCount == 0)
+            ? NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
             : .floating
         if window.level != targetLevel {
             window.level = targetLevel
@@ -1493,14 +1632,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
     /// visibility, then restore the level required by the current preferences.
     @discardableResult
     static func withModalDialog<Result>(_ present: () -> Result) -> Result {
-        guard let delegate = shared else { return present() }
+        beginModalDialog()
+        defer { endModalDialog() }
+        return present()
+    }
+
+    static func beginModalDialog() {
+        guard let delegate = shared else { return }
         delegate.activeModalDialogCount += 1
         delegate.updateWindowLevelForSystemUI()
-        defer {
-            delegate.activeModalDialogCount -= 1
-            delegate.updateWindowLevelForSystemUI()
-        }
-        return present()
+    }
+
+    static func endModalDialog() {
+        guard let delegate = shared else { return }
+        delegate.activeModalDialogCount = max(0, delegate.activeModalDialogCount - 1)
+        delegate.updateWindowLevelForSystemUI()
     }
 
     private func wasLaunchedAsLoginItem() -> Bool {
@@ -1740,6 +1886,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         }
 
         if appStore.enableWindowOpenAnimation {
+            NotificationCenter.default.post(name: .launchpadWindowClosing, object: nil)
             animateWindow(to: 0) {
                 finalize()
             }
@@ -1754,10 +1901,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
             return
         }
 
+        let isOpening = targetAlpha > 0.5
+        let duration: TimeInterval = isOpening ? 0.28 : 0.22
+        let timing = isOpening
+            ? CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
+            : CAMediaTimingFunction(controlPoints: 0.32, 0.0, 0.67, 1.0)
+
+        if appStore.hideMenuBar && appStore.isFullscreenMode {
+            MenuBarAlphaController.shared.animateAlpha(to: isOpening ? 0.0 : 1.0, duration: duration)
+        }
+
         isAnimatingWindow = true
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = appStore.windowAnimationDuration
-            ctx.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            ctx.duration = duration
+            ctx.timingFunction = timing
             window.animator().alphaValue = targetAlpha
             window.contentView?.animator().alphaValue = targetAlpha
         }, completionHandler: {
@@ -1780,9 +1937,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
     
     func windowDidResignKey(_ notification: Notification) { autoHideIfNeeded() }
     func windowDidResignMain(_ notification: Notification) { autoHideIfNeeded() }
+    func applicationDidResignActive(_ notification: Notification) { autoHideIfNeeded() }
     private func autoHideIfNeeded() {
+        guard windowIsVisible else { return }
+        guard activeModalDialogCount == 0 else { return }
+        guard !appStore.shouldShowOnboarding else { return }
+        guard appStore.closeOnFocusLoss else { return }
         guard !isPerformingExternalSystemDrag else { return }
         guard !appStore.isSetting else { return }
+        guard !(appStore.isPresentingUninstallPrompt && appStore.keepLaunchpadVisibleDuringPrompts) else { return }
         hideWindow()
     }
     
@@ -1808,6 +1971,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        MenuBarAlphaController.shared.setAlpha(1.0)
         stopCLIEndpointMonitor()
         ControllerInputManager.shared.stop()
     }

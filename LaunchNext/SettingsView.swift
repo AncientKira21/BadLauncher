@@ -40,6 +40,11 @@ struct SettingsView: View {
     }
     @State private var showResetConfirm = false
     @State private var showResetAppearanceConfirm = false
+    @State private var showResetAllSettingsConfirm = false
+    @AppStorage("easterEggTicTacToeUnlocked") private var ticTacToeUnlocked: Bool = false
+    @State private var aboutLogoTapCount: Int = 0
+    @State private var easterEggToastMessage: String? = nil
+    @State private var easterEggToastWorkItem: DispatchWorkItem? = nil
     @State private var selectedSection: SettingsSection = .general
     @State private var titleSearch: String = ""
     @State private var hasHiddenAppEntries: Bool = false
@@ -60,6 +65,8 @@ struct SettingsView: View {
     @State private var editingDrafts: [String: String] = [:]
     @State private var editingEntries: Set<String> = []
     @State private var iconImportError: String? = nil
+    @State private var showIconChooserSheet = false
+    @State private var isDraggingCustomIcon = false
     @State private var showAppSourcesResetDialog = false
     @State private var showCleanupCommand = false
     @State private var cleanupCommandCopied = false
@@ -156,7 +163,7 @@ struct SettingsView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
 
-                    ForEach(SettingsSection.allCases) { section in
+                    ForEach(visibleSections) { section in
                         HStack(spacing: 8) {
                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                 .fill(section.iconGradient)
@@ -194,7 +201,7 @@ struct SettingsView: View {
                                 .liquidGlass()
                                 .shadow(color: .black.opacity(0.12), radius: 4, x: 0, y: 1)
 
-                            Text(appStore.localized(section.localizationKey))
+                            Text(section.displayTitle(appStore: appStore))
                                 .font(.system(size: 13.5, weight: .regular))
                         }
                         .padding(.vertical, sidebarRowVerticalPadding)
@@ -230,11 +237,49 @@ struct SettingsView: View {
             .padding(.top, 12)
             .padding(.trailing, 16)
         }
+        .overlay(alignment: .bottom) {
+            if let toast = easterEggToastMessage {
+                Text(toast)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(Color.black.opacity(0.82))
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .stroke(Color.white.opacity(0.14), lineWidth: 0.75)
+                    )
+                    .shadow(color: .black.opacity(0.28), radius: 10, x: 0, y: 4)
+                    .padding(.bottom, 22)
+                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                    .allowsHitTesting(false)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: easterEggToastMessage)
         .frame(minWidth: 820, minHeight: 640)
+        .onAppear {
+            if let requested = appStore.requestedSettingsSectionRawValue,
+               let section = SettingsSection(rawValue: requested) {
+                selectedSection = section
+                appStore.requestedSettingsSectionRawValue = nil
+            }
+        }
+        .onChange(of: appStore.requestedSettingsSectionRawValue) { _, requested in
+            if let requested, let section = SettingsSection(rawValue: requested) {
+                selectedSection = section
+                appStore.requestedSettingsSectionRawValue = nil
+            }
+        }
         .alert(appStore.localized(.customIconTitle), isPresented: Binding(get: { iconImportError != nil }, set: { if !$0 { iconImportError = nil } })) {
             Button(appStore.localized(.okButton), role: .cancel) { iconImportError = nil }
         } message: {
             Text(iconImportError ?? "")
+        }
+        .sheet(isPresented: $showIconChooserSheet) {
+            appIconChooserSheet
         }
         // .onChange(of: appStore.isAIEnabled) { enabled in
         //     if !enabled && isCapturingShortcut(.aiOverlay) {
@@ -571,12 +616,12 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     case uninstall
     case shortcuts
     case backup
-    case development
     // case aiOverlay
     case sound
     case gameController
     case updates
     case about
+    case ticTacToe
 
     var id: String { rawValue }
 
@@ -593,10 +638,10 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .hiddenApps: return "eye.slash"
         case .uninstall: return "trash"
         case .backup: return "clock.arrow.trianglehead.counterclockwise.rotate.90"
-        case .development: return "hammer"
         // case .aiOverlay: return "sparkles"
         case .updates: return "arrow.down.circle"
         case .about: return "info.circle"
+        case .ticTacToe: return "number.square"
         }
     }
 
@@ -625,14 +670,14 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             colors = [Color(red: 0.94, green: 0.22, blue: 0.27), Color(red: 0.78, green: 0.04, blue: 0.18)]
         case .backup:
             colors = [Color(red: 0.12, green: 0.80, blue: 0.46), Color(red: 0.10, green: 0.62, blue: 0.34)]
-        case .development:
-            colors = [Color(red: 0.98, green: 0.58, blue: 0.16), Color(red: 0.96, green: 0.20, blue: 0.24)]
         // case .aiOverlay:
         //     colors = [Color(red: 0.39, green: 0.33, blue: 0.98), Color(red: 0.59, green: 0.73, blue: 0.99)]
         case .updates:
             colors = [Color(red: 0.22, green: 0.78, blue: 0.55), Color(red: 0.10, green: 0.62, blue: 0.91)]
         case .about:
             colors = [Color(red: 0.54, green: 0.55, blue: 0.70), Color(red: 0.42, green: 0.44, blue: 0.60)]
+        case .ticTacToe:
+            colors = [Color(red: 0.14, green: 0.68, blue: 0.88), Color(red: 0.36, green: 0.38, blue: 0.94)]
         }
         return LinearGradient(gradient: Gradient(colors: colors), startPoint: .topLeading, endPoint: .bottomTrailing)
     }
@@ -650,10 +695,19 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         case .hiddenApps: return .settingsSectionHiddenApps
         case .uninstall: return .settingsSectionUninstall
         case .backup: return .settingsSectionBackup
-        case .development: return .settingsSectionDevelopment
         // case .aiOverlay: return .settingsSectionAIOverlay
         case .updates: return .settingsSectionUpdates
-        case .about: return .settingsSectionAbout
+        case .about, .ticTacToe: return .settingsSectionAbout
+        }
+    }
+
+    @MainActor
+    func displayTitle(appStore: AppStore) -> String {
+        switch self {
+        case .ticTacToe:
+            return "Tic-Tac-Toe"
+        default:
+            return appStore.localized(localizationKey)
         }
     }
 }
@@ -675,7 +729,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                     .allowsHitTesting(false)
 
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(appStore.localized(section.localizationKey))
+                    Text(section.displayTitle(appStore: appStore))
                         .font(.title3.bold())
                         .padding(.horizontal, 24)
 
@@ -685,7 +739,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                             // rather than clipping it at the card's side edges.
                             .padding(.horizontal, 24)
                     }
-                    .scrollDisabled(section == .about || section == .general)
+                    .scrollDisabled(false)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .scrollBounceBehavior(.basedOnSize)
 
@@ -750,8 +804,6 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             shortcutsSection
         case .backup:
             backupSection
-        case .development:
-            developmentSection
         // case .aiOverlay:
         //     aiOverlaySection
         case .sound:
@@ -762,6 +814,40 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             updatesSection
         case .about:
             aboutSection
+        case .ticTacToe:
+            ticTacToeSection
+        }
+    }
+
+    private var visibleSections: [SettingsSection] {
+        SettingsSection.allCases.filter { $0 != .ticTacToe || ticTacToeUnlocked }
+    }
+
+    private func showEasterEggToast(_ message: String) {
+        easterEggToastWorkItem?.cancel()
+        easterEggToastMessage = message
+        let work = DispatchWorkItem {
+            easterEggToastMessage = nil
+        }
+        easterEggToastWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2, execute: work)
+    }
+
+    private func handleAboutEasterEggTap() {
+        if ticTacToeUnlocked {
+            showEasterEggToast("Tic-Tac-Toe is already unlocked.")
+            return
+        }
+        aboutLogoTapCount += 1
+        let requiredTaps = 7
+        let remaining = requiredTaps - aboutLogoTapCount
+        if remaining <= 0 {
+            ticTacToeUnlocked = true
+            aboutLogoTapCount = 0
+            showEasterEggToast("You have unlocked Tic-Tac-Toe.")
+        } else if aboutLogoTapCount >= 3 {
+            let stepWord = remaining == 1 ? "step" : "steps"
+            showEasterEggToast("You are now \(remaining) \(stepWord) away from unlocking Tic-Tac-Toe.")
         }
     }
 
@@ -927,6 +1013,105 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
     private var backupSection: some View {
         VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Full Backup")
+                    .font(.headline)
+
+                Text("Exports or restores all BadLauncher data, including layouts, folders, settings, saved custom icons, and the active app icon.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 12) {
+                    updateControlButton(
+                        title: "Export Full Backup...",
+                        systemImage: "externaldrive.badge.plus",
+                        isPrimary: true
+                    ) {
+                        if appStore.promptExportFullBackup() {
+                            backupRefreshToken = UUID()
+                        }
+                    }
+
+                    updateControlButton(
+                        title: "Restore Full Backup...",
+                        systemImage: "arrow.counterclockwise.circle"
+                    ) {
+                        _ = appStore.promptImportFullBackup()
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(nsColor: .windowBackgroundColor))
+            )
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Launchpad Manager Layout (.lmy)")
+                    .font(.headline)
+
+                Text("Import or export your app grid and folders as a Launchpad Manager (.lmy) layout file.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 12) {
+                    updateControlButton(
+                        title: "Import .lmy...",
+                        systemImage: "square.and.arrow.down"
+                    ) {
+                        appStore.promptImportLMYLayout()
+                    }
+
+                    updateControlButton(
+                        title: "Export .lmy...",
+                        systemImage: "square.and.arrow.up"
+                    ) {
+                        _ = appStore.promptExportLMYLayout()
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(nsColor: .windowBackgroundColor))
+            )
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("System Launchpad Database Folder")
+                    .font(.headline)
+
+                Text("Import or export a folder containing macOS Launchpad database files (db, db-shm, db-wal) to transfer layouts with an older Mac.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+
+                HStack(spacing: 12) {
+                    updateControlButton(
+                        title: "Import DB Folder...",
+                        systemImage: "folder.badge.plus"
+                    ) {
+                        appStore.promptImportLaunchpadDBFolder()
+                    }
+
+                    updateControlButton(
+                        title: "Export DB Folder...",
+                        systemImage: "square.and.arrow.up.on.square"
+                    ) {
+                        _ = appStore.promptExportLaunchpadDBFolder()
+                    }
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color(nsColor: .windowBackgroundColor))
+            )
+
+            Divider()
+                .padding(.vertical, 2)
+
             Text(appStore.localized(.backupPlaceholderTitle))
                 .font(.headline)
 
@@ -1038,7 +1223,11 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                             }
                             Spacer()
                             Button(appStore.localized(.backupImportButton)) {
-                                importDataFolder(from: entry.url)
+                                if entry.isFullBackup {
+                                    _ = appStore.confirmAndRestoreFullBackup(from: entry.url)
+                                } else {
+                                    importDataFolder(from: entry.url)
+                                }
                             }
                             .buttonStyle(.bordered)
 
@@ -1082,24 +1271,42 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             return []
         }
 
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd'_'HH.mm.ss"
+        let legacyFormatter = DateFormatter()
+        legacyFormatter.locale = Locale(identifier: "en_US_POSIX")
+        legacyFormatter.dateFormat = "yyyy-MM-dd'_'HH.mm.ss"
+
+        let fullBackupFormatter = DateFormatter()
+        fullBackupFormatter.locale = Locale(identifier: "en_US_POSIX")
+        fullBackupFormatter.dateFormat = "yyyyMMdd_HHmmss"
 
         var entries: [BackupEntry] = []
         for url in contents {
             let name = url.lastPathComponent
-            guard name.hasPrefix("LaunchNext_"), name.hasSuffix(".launchnext") else { continue }
             let isDirectory = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) ?? false
             guard isDirectory else { continue }
+
+            if name.hasPrefix("BadLauncher_Backup_") {
+                let storeURL = url.appendingPathComponent("Data.store")
+                let prefsURL = url.appendingPathComponent("preferences.plist")
+                guard fm.fileExists(atPath: storeURL.path) || fm.fileExists(atPath: prefsURL.path) else { continue }
+                let rawDate = name.replacingOccurrences(of: "BadLauncher_Backup_", with: "")
+                let date = fullBackupFormatter.date(from: rawDate)
+                    ?? (try? url.resourceValues(forKeys: [.creationDateKey]).creationDate)
+                    ?? Date.distantPast
+                let size = dataStoreSize(at: url)
+                entries.append(BackupEntry(id: url.path, url: url, date: date, sizeBytes: size, isFullBackup: true))
+                continue
+            }
+
+            guard name.hasPrefix("LaunchNext_"), name.hasSuffix(".launchnext") else { continue }
             let storeURL = url.appendingPathComponent("Data.store")
             guard fm.fileExists(atPath: storeURL.path) else { continue }
             let rawDate = name
                 .replacingOccurrences(of: "LaunchNext_", with: "")
                 .replacingOccurrences(of: ".launchnext", with: "")
-            guard let date = formatter.date(from: rawDate) else { continue }
+            guard let date = legacyFormatter.date(from: rawDate) else { continue }
             let size = dataStoreSize(at: url)
-            entries.append(BackupEntry(id: url.path, url: url, date: date, sizeBytes: size))
+            entries.append(BackupEntry(id: url.path, url: url, date: date, sizeBytes: size, isFullBackup: false))
         }
 
         return entries.sorted { $0.date > $1.date }
@@ -1110,6 +1317,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         let url: URL
         let date: Date
         let sizeBytes: Int64
+        let isFullBackup: Bool
 
         var displayDate: String {
             let formatter = DateFormatter()
@@ -1377,19 +1585,6 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             Text(appStore.localized(.showFPSOverlayWarning))
                 .font(.caption)
                 .foregroundStyle(.secondary)
-
-            Divider()
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text(appStore.localized(.importLegacy))
-                    .font(.headline)
-                Button { importLegacyArchive() } label: {
-                    Label(appStore.localized(.importLegacy), systemImage: "clock.arrow.circlepath")
-                }
-                Text(appStore.localized(.importTip))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-            }
 
             Divider()
 
@@ -1900,7 +2095,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                                 )
                             )
 
-                        Image(nsImage: appStore.uninstallToolAppIcon)
+                        Image(nsImage: hasSelection ? appStore.uninstallToolAppIcon : (NSApp.applicationIconImage ?? appStore.uninstallToolAppIcon))
                             .resizable()
                             .interpolation(.high)
                             .antialiased(true)
@@ -1911,7 +2106,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(hasSelection ? (displayName.isEmpty ? rawPath : displayName) : appStore.localized(.uninstallToolNotConfigured))
+                            Text(hasSelection ? (displayName.isEmpty ? rawPath : displayName) : "BadLauncher Uninstaller")
                                 .font(.headline)
                                 .lineLimit(1)
 
@@ -1938,9 +2133,10 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                                 }
                             }
                         } else {
-                            Text(appStore.localized(.uninstallToolPathLabel))
+                            Text("Built-in uninstaller. Moves uninstalled apps to the Trash via Finder.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
 
                         if isMissing {
@@ -1995,6 +2191,23 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             .frame(maxWidth: .infinity, alignment: .leading)
             .liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
 
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle(isOn: $appStore.keepLaunchpadVisibleDuringPrompts) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Show Uninstall Prompts on Launchpad")
+                            .font(.headline)
+                        Text("Keep Launchpad visible behind delete prompts. When off, Launchpad closes and shows the menu bar.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .toggleStyle(.switch)
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+
         }
     }
 
@@ -2015,10 +2228,10 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             fillColor = Color.green.opacity(colorScheme == .dark ? 0.20 : 0.12)
             foreground = .green
         } else {
-            title = appStore.localized(.uninstallToolChooseButton)
-            symbol = "circle.dashed"
-            fillColor = Color.primary.opacity(colorScheme == .dark ? 0.16 : 0.08)
-            foreground = .secondary
+            title = "Built-in"
+            symbol = "checkmark.circle.fill"
+            fillColor = Color.green.opacity(colorScheme == .dark ? 0.20 : 0.12)
+            foreground = .green
         }
 
         return Label(title, systemImage: symbol)
@@ -2293,16 +2506,48 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         }
     }
 
+    private final class IconOpenPanelDelegate: NSObject, NSOpenSavePanelDelegate {
+        private static let allowedExtensions: Set<String> = ["png", "icns", "icon"]
+
+        func panel(_ sender: Any, shouldEnable url: URL) -> Bool {
+            let ext = url.pathExtension.lowercased()
+            if Self.allowedExtensions.contains(ext) {
+                return true
+            }
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                return !NSWorkspace.shared.isFilePackage(atPath: url.path)
+            }
+            return false
+        }
+
+        func panel(_ sender: Any, validate url: URL) throws {
+            let ext = url.pathExtension.lowercased()
+            guard Self.allowedExtensions.contains(ext) else {
+                throw NSError(
+                    domain: "BadLauncher.IconPicker",
+                    code: 1,
+                    userInfo: [NSLocalizedDescriptionKey: "Please choose a PNG, ICNS, or ICON file."]
+                )
+            }
+        }
+    }
+
     private func presentAppIconPicker() {
         let panel = NSOpenPanel()
+        let delegate = IconOpenPanelDelegate()
+        panel.delegate = delegate
         panel.canChooseFiles = true
-        panel.canChooseDirectories = false
+        panel.canChooseDirectories = true
+        panel.treatsFilePackagesAsDirectories = false
         panel.allowsMultipleSelection = false
-        panel.allowedContentTypes = [.icns, .png, .jpeg, .tiff]
         panel.prompt = appStore.localized(.customIconChoose)
         panel.title = appStore.localized(.customIconTitle)
 
-        if AppDelegate.withModalDialog({ panel.runModal() }) == .OK, let url = panel.url {
+        let result = withExtendedLifetime(delegate) {
+            AppDelegate.withModalDialog { panel.runModal() }
+        }
+        if result == .OK, let url = panel.url {
             if !appStore.setCustomAppIcon(from: url) {
                 iconImportError = appStore.localized(.customIconError)
             }
@@ -2593,16 +2838,13 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .stroke(Color.white.opacity(0.18), lineWidth: 1.4)
             )
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .onTapGesture {
+                handleAboutEasterEggTap()
+            }
             .padding(.bottom, 12)
 
-            HStack(alignment: .bottom, spacing: 12) {
-                TicTacToeBoard()
-                    .frame(width: 130)
-
-                infoCard
-            }
-
-            Spacer()
+            infoCard
 
             HStack(spacing: 12) {
                 glassButton(title: appStore.localized(.aboutProjectLink), systemImage: "arrow.up.right.square") {
@@ -2619,9 +2861,10 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                 }
             }
             .frame(maxWidth: .infinity)
+            .padding(.top, 4)
         }
-        .frame(maxWidth: .infinity, minHeight: 550, alignment: .top)
-        .frame(maxHeight: .infinity, alignment: .top)
+        .frame(maxWidth: .infinity, alignment: .top)
+        .padding(.bottom, 20)
     }
 
     private func openExternalLink(_ rawURL: String) {
@@ -2656,6 +2899,80 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             Text(appStore.localized(.aboutInfoDisplayTitle))
                 .font(.headline.weight(.semibold))
             infoRow(label: displayNameText, value: displayResolutionText)
+
+            Divider()
+
+            Text("Credits")
+                .font(.headline.weight(.semibold))
+            HStack {
+                Text("Creator")
+                    .foregroundStyle(.primary)
+                Spacer()
+                Button {
+                    openExternalLink("https://ancientkira21.github.io/about")
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Ancient Kira")
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.caption)
+                    }
+                    .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+            }
+            .font(.subheadline)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Original Creators")
+                    .foregroundStyle(.primary)
+                Spacer()
+                HStack(spacing: 10) {
+                    Button {
+                        openExternalLink("https://github.com/RoversX/LaunchNext")
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("RoversX / CloseX (LaunchNext)")
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.caption)
+                        }
+                        .foregroundStyle(Color.accentColor)
+                    }
+                    .buttonStyle(.plain)
+
+                    Text("·")
+                        .foregroundStyle(.secondary)
+
+                    Button {
+                        openExternalLink("https://github.com/ggkevinnnn/LaunchNow")
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text("ggkevinnnn (LaunchNow)")
+                            Image(systemName: "arrow.up.right.square")
+                                .font(.caption)
+                        }
+                        .foregroundStyle(Color.accentColor)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .font(.subheadline)
+            infoRow(label: "Default App Icon", value: "Apple Inc.")
+            HStack {
+                Text("Launchpad 10.15 Icon")
+                    .foregroundStyle(.primary)
+                Spacer()
+                Button {
+                    openExternalLink("https://www.figma.com/community/file/1178029185959745050/launchpad-icon")
+                } label: {
+                    HStack(spacing: 4) {
+                        Text("Figma Community")
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.caption)
+                    }
+                    .foregroundStyle(Color.accentColor)
+                }
+                .buttonStyle(.plain)
+            }
+            .font(.subheadline)
         }
         .padding(14)
         .background(
@@ -2693,81 +3010,392 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
+    private var ticTacToeSection: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            TicTacToeBoard()
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Developer Options", systemImage: "hammer.fill")
+                    .font(.headline)
+
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Simulate Setup Screen")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Preview the setup screen over Launchpad. Toggles and actions inside are simulated and will not change your settings or layout.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Button {
+                        appStore.simulateOnboarding()
+                    } label: {
+                        Label("Simulate Setup Screen", systemImage: "rectangle.stack.badge.play")
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+
+                Divider()
+
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Full Data Backup")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Save all layouts, settings, saved custom icons, and your currently set icon to a folder.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Button {
+                        _ = appStore.promptExportFullBackup()
+                    } label: {
+                        Label("Export Full Backup...", systemImage: "square.and.arrow.up")
+                    }
+                    .buttonStyle(.bordered)
+                }
+
+                Divider()
+
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Reset All Data")
+                            .font(.subheadline.weight(.semibold))
+                        Text("Wipe all layouts, settings, custom icons, and app data, then restart BadLauncher fresh.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Button(role: .destructive) {
+                        appStore.promptResetAllDataAndRestart()
+                    } label: {
+                        Label("Reset All Data", systemImage: "trash.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                }
+
+                Divider()
+
+                developmentSection
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.bottom, 20)
+    }
+
     // MARK: - Inline Games
     private struct TicTacToeBoard: View {
         private enum Mark: String {
             case x = "X", o = "O", empty = ""
         }
 
+        private enum Difficulty: String, CaseIterable, Identifiable {
+            case noob = "Noob"
+            case easy = "Easy"
+            case normal = "Normal"
+            case hard = "Hard"
+            case impossible = "Impossible"
+
+            var id: String { rawValue }
+
+            var summary: String {
+                switch self {
+                case .noob: return "Actively blunders and avoids winning or blocking."
+                case .easy: return "Picks random open squares with no strategy."
+                case .normal: return "Takes immediate wins and blocks 1-move threats, but falls for forks."
+                case .hard: return "Plays strong tactical lines with occasional openings for forks."
+                case .impossible: return "Perfect Minimax AI. Mathematically unbeatable."
+                }
+            }
+        }
+
         @State private var cells: [Mark] = Array(repeating: .empty, count: 9)
         @State private var isPlayerTurn: Bool = true
-        @State private var statusText: String = "Your turn"
+        @State private var statusText: String = "Your turn (X)"
         @State private var gameOver: Bool = false
+        @State private var winningLine: [Int] = []
+        @State private var difficulty: Difficulty = .impossible
+        @State private var wins: Int = 0
+        @State private var draws: Int = 0
+        @State private var losses: Int = 0
 
         var body: some View {
-            VStack(spacing: 12) {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                    ForEach(0..<9) { index in
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                .fill(Color.secondary.opacity(0.12))
-                            Text(cells[index].rawValue)
-                                .font(.system(size: 28, weight: .bold))
+            VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Difficulty")
+                        .font(.headline)
+
+                    Picker("", selection: $difficulty) {
+                        ForEach(Difficulty.allCases) { level in
+                            Text(level.rawValue).tag(level)
                         }
-                        .aspectRatio(1, contentMode: .fit)
-                        .onTapGesture {
-                            guard !gameOver, isPlayerTurn, cells[index] == .empty else { return }
-                            makeMove(at: index, mark: .x)
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                                aiTurn()
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .onChange(of: difficulty) { _, _ in
+                        resetGame()
+                    }
+
+                    Text(difficulty.summary)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(Color.secondary.opacity(0.08))
+                )
+
+                HStack(spacing: 12) {
+                    scorePill(title: "Wins", value: wins, tint: .green)
+                    scorePill(title: "Draws", value: draws, tint: .secondary)
+                    scorePill(title: "Losses", value: losses, tint: .red)
+                }
+
+                VStack(spacing: 14) {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                        ForEach(0..<9, id: \.self) { index in
+                            let isWinningCell = winningLine.contains(index)
+                            ZStack {
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(isWinningCell ? Color.accentColor.opacity(0.24) : Color.secondary.opacity(0.12))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .stroke(isWinningCell ? Color.accentColor.opacity(0.75) : Color.white.opacity(0.08), lineWidth: isWinningCell ? 1.5 : 0.75)
+                                    )
+                                Text(cells[index].rawValue)
+                                    .font(.system(size: 38, weight: .bold, design: .rounded))
+                                    .foregroundStyle(cells[index] == .x ? Color.primary : Color.accentColor)
+                            }
+                            .aspectRatio(1, contentMode: .fit)
+                            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .onTapGesture {
+                                guard !gameOver, isPlayerTurn, cells[index] == .empty else { return }
+                                makeMove(at: index, mark: .x)
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+                                    aiTurn()
+                                }
                             }
                         }
                     }
-                }
-                Text(statusText)
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .frame(width: 264, height: 264)
 
-                Button(action: resetGame) {
-                    Label("Reset", systemImage: "arrow.counterclockwise")
+                    Text(statusText)
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 10) {
+                        Button(action: resetGame) {
+                            Label("New Round", systemImage: "arrow.counterclockwise")
+                        }
+                        .buttonStyle(.borderedProminent)
+
+                        Button(action: resetScores) {
+                            Label("Reset Score", systemImage: "trash")
+                        }
+                        .buttonStyle(.bordered)
+                    }
                 }
-                .buttonStyle(.bordered)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
             }
+        }
+
+        private func scorePill(title: String, value: Int, tint: Color) -> some View {
+            VStack(spacing: 4) {
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Text("\(value)")
+                    .font(.title3.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(tint)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.secondary.opacity(0.08))
+            )
         }
 
         private func makeMove(at index: Int, mark: Mark) {
             cells[index] = mark
-            if let winner = evaluateWinner() {
-                statusText = winner == .x ? "You win!" : "AI wins!"
+            if let (winner, line) = evaluateWinnerWithLine(on: cells) {
+                winningLine = line
+                if winner == .x {
+                    wins += 1
+                    statusText = "You win!"
+                } else {
+                    losses += 1
+                    statusText = "AI wins (\(difficulty.rawValue))"
+                }
                 gameOver = true
             } else if !cells.contains(.empty) {
+                draws += 1
                 statusText = "Draw"
                 gameOver = true
             } else {
                 isPlayerTurn.toggle()
-                statusText = isPlayerTurn ? "Your turn" : "AI thinking..."
+                statusText = isPlayerTurn ? "Your turn (X)" : "AI thinking..."
             }
         }
 
-        private func aiTurn() {
-            guard !gameOver else { return }
-            guard !isPlayerTurn else { return }
+        private static let winningLines: [[Int]] = [
+            [0,1,2],[3,4,5],[6,7,8],
+            [0,3,6],[1,4,7],[2,5,8],
+            [0,4,8],[2,4,6]
+        ]
 
-            let emptyCells = cells.enumerated().filter { $0.element == .empty }.map { $0.offset }
-            guard let choice = emptyCells.randomElement() else { return }
+        private func aiTurn() {
+            guard !gameOver, !isPlayerTurn else { return }
+            guard let choice = chooseMove(for: cells, difficulty: difficulty) else { return }
             makeMove(at: choice, mark: .o)
         }
 
-        private func evaluateWinner() -> Mark? {
-            let lines = [
-                [0,1,2],[3,4,5],[6,7,8],
-                [0,3,6],[1,4,7],[2,5,8],
-                [0,4,8],[2,4,6]
-            ]
-            for line in lines {
-                let marks = line.map { cells[$0] }
-                if marks.allSatisfy({ $0 == .x }) { return .x }
-                if marks.allSatisfy({ $0 == .o }) { return .o }
+        private func chooseMove(for board: [Mark], difficulty: Difficulty) -> Int? {
+            let empty = board.indices.filter { board[$0] == .empty }
+            guard !empty.isEmpty else { return nil }
+
+            let winMove = immediateMove(for: .o, on: board)
+            let blockMove = immediateMove(for: .x, on: board)
+
+            switch difficulty {
+            case .noob:
+                // Actively pick the worst possible move (avoid winning and avoid blocking)
+                let blunderMoves = empty.filter { $0 != winMove && $0 != blockMove }
+                if let worst = worstMove(for: board, candidates: blunderMoves.isEmpty ? empty : blunderMoves) {
+                    return worst
+                }
+                return blunderMoves.randomElement() ?? empty.randomElement()
+
+            case .easy:
+                // Pure random play
+                return empty.randomElement()
+
+            case .normal:
+                // 1-ply tactical: takes immediate wins and blocks 1-move threats, otherwise random (vulnerable to forks)
+                if let winMove { return winMove }
+                if let blockMove { return blockMove }
+                return empty.randomElement()
+
+            case .hard:
+                // Strong play: always wins/blocks and uses Minimax 55% of the time (beatable with clever forks)
+                if let winMove { return winMove }
+                if let blockMove { return blockMove }
+                if Double.random(in: 0..<1) < 0.55 {
+                    return bestMove(for: board)
+                }
+                return empty.randomElement()
+
+            case .impossible:
+                return bestMove(for: board)
+            }
+        }
+
+        private func immediateMove(for mark: Mark, on board: [Mark]) -> Int? {
+            var copy = board
+            for idx in 0..<9 where copy[idx] == .empty {
+                copy[idx] = mark
+                let won = evaluateWinner(on: copy) == mark
+                copy[idx] = .empty
+                if won { return idx }
+            }
+            return nil
+        }
+
+        private func worstMove(for board: [Mark], candidates: [Int]) -> Int? {
+            var worstScore = Int.max
+            var worstMoves: [Int] = []
+            var nextBoard = board
+
+            for idx in candidates {
+                nextBoard[idx] = .o
+                let score = minimax(board: &nextBoard, depth: 0, isMaximizing: false, alpha: Int.min, beta: Int.max)
+                nextBoard[idx] = .empty
+                if score < worstScore {
+                    worstScore = score
+                    worstMoves = [idx]
+                } else if score == worstScore {
+                    worstMoves.append(idx)
+                }
+            }
+            return worstMoves.randomElement()
+        }
+
+        private func bestMove(for board: [Mark]) -> Int? {
+            var bestScore = Int.min
+            var bestMoves: [Int] = []
+            var nextBoard = board
+
+            for idx in 0..<9 where nextBoard[idx] == .empty {
+                nextBoard[idx] = .o
+                let score = minimax(board: &nextBoard, depth: 0, isMaximizing: false, alpha: Int.min, beta: Int.max)
+                nextBoard[idx] = .empty
+                if score > bestScore {
+                    bestScore = score
+                    bestMoves = [idx]
+                } else if score == bestScore {
+                    bestMoves.append(idx)
+                }
+            }
+            return bestMoves.randomElement()
+        }
+
+        private func minimax(board: inout [Mark], depth: Int, isMaximizing: Bool, alpha: Int, beta: Int) -> Int {
+            if let winner = evaluateWinner(on: board) {
+                return winner == .o ? (10 - depth) : (depth - 10)
+            }
+            if !board.contains(.empty) {
+                return 0
+            }
+
+            var alpha = alpha
+            var beta = beta
+
+            if isMaximizing {
+                var best = Int.min
+                for idx in 0..<9 where board[idx] == .empty {
+                    board[idx] = .o
+                    let score = minimax(board: &board, depth: depth + 1, isMaximizing: false, alpha: alpha, beta: beta)
+                    board[idx] = .empty
+                    if score > best { best = score }
+                    if best > alpha { alpha = best }
+                    if beta <= alpha { break }
+                }
+                return best
+            } else {
+                var best = Int.max
+                for idx in 0..<9 where board[idx] == .empty {
+                    board[idx] = .x
+                    let score = minimax(board: &board, depth: depth + 1, isMaximizing: true, alpha: alpha, beta: beta)
+                    board[idx] = .empty
+                    if score < best { best = score }
+                    if best < beta { beta = best }
+                    if beta <= alpha { break }
+                }
+                return best
+            }
+        }
+
+        private func evaluateWinner(on board: [Mark]) -> Mark? {
+            evaluateWinnerWithLine(on: board)?.0
+        }
+
+        private func evaluateWinnerWithLine(on board: [Mark]) -> (Mark, [Int])? {
+            for line in Self.winningLines {
+                let first = board[line[0]]
+                if first != .empty && board[line[1]] == first && board[line[2]] == first {
+                    return (first, line)
+                }
             }
             return nil
         }
@@ -2775,8 +3403,16 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         private func resetGame() {
             cells = Array(repeating: .empty, count: 9)
             isPlayerTurn = true
-            statusText = "Your turn"
+            statusText = "Your turn (X)"
             gameOver = false
+            winningLine = []
+        }
+
+        private func resetScores() {
+            wins = 0
+            draws = 0
+            losses = 0
+            resetGame()
         }
     }
 
@@ -2870,6 +3506,9 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             applicationIconCard
                 .padding(.top, -15)
 
+            behaviorAndDockCard
+                .padding(.top, -10)
+
             dataManagementCard
                 .padding(.top, -10)
 
@@ -2878,6 +3517,102 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                 .foregroundStyle(.secondary)
                 .padding(.top, -15)
         }
+    }
+
+    private var behaviorAndDockCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Dock Shortcut")
+                        .font(.headline)
+                    Text("Keep BadLauncher in the macOS Dock for quick access.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Add to Dock") {
+                    appStore.addBadLauncherToDock()
+                }
+                .buttonStyle(.bordered)
+            }
+
+            Divider()
+
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Return to Main Page")
+                        .font(.headline)
+                    Text("Return to the first page or resume where you left off when reopening.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Picker("", selection: $appStore.returnToMainPageDelay) {
+                    ForEach(AppStore.ReturnToMainPageDelay.allCases) { option in
+                        Text(option.displayName).tag(option)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 150)
+            }
+
+            Divider()
+
+            Toggle(isOn: $appStore.clickEmptySpaceToClose) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Click Empty Space to Close")
+                        .font(.headline)
+                    Text("Dismiss BadLauncher when clicking empty background space.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+
+            Divider()
+
+            Toggle(isOn: $appStore.closeOnFocusLoss) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Close When Switching Apps")
+                        .font(.headline)
+                    Text("Automatically close BadLauncher when focus changes to another app.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+
+            Divider()
+
+            Toggle(isOn: $appStore.optionHoldToUninstallEnabled) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Hold Option to Uninstall Apps")
+                        .font(.headline)
+                    Text("Shake icons and show uninstall buttons while holding Option.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+
+            Divider()
+
+            Toggle(isOn: $appStore.optionHoldInstantShake) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Instant Shake on Option Key")
+                        .font(.headline)
+                    Text("Shake icons immediately when holding Option. When off, hold Option for 1 second.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .toggleStyle(.switch)
+            .disabled(!appStore.optionHoldToUninstallEnabled)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .liquidGlass(in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var generalActions: some View {
@@ -2897,6 +3632,11 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                 } label: {
                     Label(appStore.localized(.resetAppearanceSettings), systemImage: "paintbrush")
                 }
+                Button(role: .destructive) {
+                    showResetAllSettingsConfirm = true
+                } label: {
+                    Label("Reset to Default Settings", systemImage: "arrow.counterclockwise.circle")
+                }
             } label: {
                 Label(appStore.localized(.resetConfirm), systemImage: "arrow.counterclockwise")
                     .foregroundStyle(Color.red)
@@ -2913,6 +3653,12 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                 Button(appStore.localized(.cancel), role: .cancel) {}
             } message: {
                 Text(appStore.localized(.resetAppearanceAlertMessage))
+            }
+            .alert("Reset to Default Settings", isPresented: $showResetAllSettingsConfirm) {
+                Button(appStore.localized(.resetConfirm), role: .destructive) { appStore.resetAllSettingsToDefaults() }
+                Button(appStore.localized(.cancel), role: .cancel) {}
+            } message: {
+                Text("Reset all settings to their default values? Your app layout and folders will be preserved.")
             }
             Button {
                 AppDelegate.shared?.quitWithFade()
@@ -2991,12 +3737,12 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                             Divider()
-                            cliCommandRow("LaunchNext --cli help")
-                            cliCommandRow("LaunchNext --tui")
+                            cliCommandRow("badlauncher --cli help")
+                            cliCommandRow("badlauncher --tui")
                             DisclosureGroup(
                                 isExpanded: $showCLIFullPathCommand,
                                 content: {
-                                    cliCommandRow("/Applications/LaunchNext.app/Contents/MacOS/LaunchNext --tui")
+                                    cliCommandRow("/Applications/BadLauncher.app/Contents/MacOS/BadLauncher --tui")
                                         .padding(.top, 4)
                                 },
                                 label: {
@@ -3074,11 +3820,10 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             VStack(alignment: .leading, spacing: 4) {
                 Text(appStore.localized(.customIconTitle))
                     .font(.headline)
-                let hint = appStore.localized(.customIconHint)
-                Text(twoLineHint(hint))
+                Text("PNG, ICNS, or ICON files, or paste an icon in Finder's Get Info window. Pasted icons are saved to Custom Icons.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             Spacer(minLength: 8)
@@ -3086,7 +3831,9 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .trailing, spacing: 8) {
                     Button {
-                        presentAppIconPicker()
+                        appStore.importFinderGetInfoIconIfNeeded()
+                        appStore.reloadSavedCustomIcons()
+                        showIconChooserSheet = true
                     } label: {
                         Label(appStore.localized(.customIconChoose), systemImage: "checkmark.circle")
                     }
@@ -3099,7 +3846,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                     }
                     .buttonStyle(.bordered)
                     .tint(.red)
-                    .disabled(!appStore.hasCustomAppIcon)
+                    .disabled(!appStore.hasCustomAppIcon && appStore.defaultAppIconOption == .apps)
                 }
 
                 Image(nsImage: appStore.currentAppIcon)
@@ -3115,6 +3862,236 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .fill(Color(nsColor: .windowBackgroundColor))
         )
+    }
+
+    private var appIconChooserSheet: some View {
+        let columns = [GridItem(.adaptive(minimum: 84, maximum: 100), spacing: 14)]
+
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Choose Application Icon")
+                        .font(.title3.bold())
+                    Text("Pick a built-in icon, add PNG/ICNS/ICON, or paste an icon in Finder's Get Info (automatically saved to Custom Icons).")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Button("Done") {
+                    showIconChooserSheet = false
+                }
+                .buttonStyle(.borderedProminent)
+            }
+
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Default Icons")
+                            .font(.headline)
+
+                        LazyVGrid(columns: columns, spacing: 14) {
+                            ForEach(AppStore.DefaultAppIconOption.allCases) { option in
+                                let isSelected = !appStore.hasCustomAppIcon && appStore.defaultAppIconOption == option
+                                iconChooserTile(
+                                    image: appStore.previewImage(for: option),
+                                    title: option.displayName,
+                                    isSelected: isSelected
+                                ) {
+                                    appStore.selectDefaultAppIcon(option)
+                                }
+                            }
+                        }
+                    }
+
+                    Divider()
+
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Custom Icons")
+                                .font(.headline)
+                            Spacer()
+                            if !appStore.savedCustomIcons.isEmpty {
+                                Button(role: .destructive) {
+                                    appStore.promptDeleteAllSavedCustomIcons()
+                                } label: {
+                                    Text("Remove All")
+                                        .font(.caption.weight(.semibold))
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.red)
+                                .controlSize(.small)
+                            }
+                        }
+
+                        LazyVGrid(columns: columns, spacing: 14) {
+                            ForEach(appStore.savedCustomIcons) { item in
+                                let isSelected = appStore.hasCustomAppIcon && appStore.selectedCustomIconID == item.id
+                                let img = NSImage(contentsOf: item.fileURL) ?? appStore.currentAppIcon
+                                iconChooserTile(
+                                    image: img,
+                                    title: item.name,
+                                    isSelected: isSelected,
+                                    onDelete: {
+                                        appStore.promptDeleteSavedCustomIcon(item)
+                                    }
+                                ) {
+                                    appStore.selectSavedCustomIcon(item)
+                                }
+                            }
+
+                            Button {
+                                presentAppIconPicker()
+                            } label: {
+                                VStack(spacing: 6) {
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                            .fill(Color(nsColor: .quaternarySystemFill))
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                                    .strokeBorder(
+                                                        isDraggingCustomIcon ? Color.accentColor : Color(nsColor: .separatorColor).opacity(0.6),
+                                                        style: StrokeStyle(lineWidth: isDraggingCustomIcon ? 2 : 1.2, dash: [5, 4])
+                                                    )
+                                            )
+                                        Image(systemName: "plus")
+                                            .font(.system(size: 24, weight: .medium))
+                                            .foregroundStyle(isDraggingCustomIcon ? Color.accentColor : .secondary)
+                                    }
+                                    .frame(width: 68, height: 68)
+
+                                    Text("Add Icon")
+                                        .font(.caption.weight(.medium))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                .padding(6)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .padding(20)
+        .frame(width: 440, height: 410)
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(isDraggingCustomIcon ? Color.accentColor : Color.clear, lineWidth: 2)
+                .padding(6)
+                .allowsHitTesting(false)
+        )
+        .onDrop(of: [.fileURL], isTargeted: $isDraggingCustomIcon) { providers in
+            handleDroppedIconProviders(providers)
+        }
+    }
+
+    private func handleDroppedIconProviders(_ providers: [NSItemProvider]) -> Bool {
+        let supported: Set<String> = ["png", "icns", "icon"]
+        var accepted = false
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            accepted = true
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                let resolvedURL: URL?
+                if let data = item as? Data {
+                    resolvedURL = URL(dataRepresentation: data, relativeTo: nil)
+                } else if let url = item as? URL {
+                    resolvedURL = url
+                } else if let str = item as? String {
+                    resolvedURL = URL(string: str)
+                } else {
+                    resolvedURL = nil
+                }
+                guard let url = resolvedURL else { return }
+                let ext = url.pathExtension.lowercased()
+                DispatchQueue.main.async {
+                    if supported.contains(ext) {
+                        if !appStore.setCustomAppIcon(from: url) {
+                            iconImportError = appStore.localized(.customIconError)
+                        }
+                    } else {
+                        iconImportError = "Only PNG, ICNS, and ICON files are supported."
+                    }
+                }
+            }
+        }
+        return accepted
+    }
+
+    private func iconChooserTile(
+        image: NSImage,
+        title: String,
+        isSelected: Bool,
+        onDelete: (() -> Void)? = nil,
+        action: @escaping () -> Void
+    ) -> some View {
+        VStack(spacing: 6) {
+            ZStack {
+                Button(action: action) {
+                    Image(nsImage: image)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 64, height: 64)
+                        .cornerRadius(14)
+                        .padding(4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 2)
+                        )
+                }
+                .buttonStyle(.plain)
+
+                if let onDelete {
+                    VStack {
+                        HStack {
+                            Button(action: onDelete) {
+                                ZStack {
+                                    Circle()
+                                        .fill(Color(white: 0.88).opacity(0.92))
+                                        .overlay(Circle().strokeBorder(Color.white.opacity(0.45), lineWidth: 0.5))
+                                        .shadow(color: .black.opacity(0.32), radius: 2, x: 0, y: 1)
+                                    Image(systemName: "xmark")
+                                        .font(.system(size: 9.5, weight: .bold))
+                                        .foregroundStyle(Color(white: 0.16))
+                                }
+                                .frame(width: 20, height: 20)
+                            }
+                            .buttonStyle(.plain)
+                            .offset(x: -4, y: -4)
+                            Spacer()
+                        }
+                        Spacer()
+                    }
+                }
+
+                if isSelected {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white, Color.accentColor)
+                                .offset(x: 4, y: -4)
+                        }
+                        Spacer()
+                    }
+                    .allowsHitTesting(false)
+                }
+            }
+            .frame(width: 72, height: 72)
+
+            Text(title)
+                .font(.caption.weight(isSelected ? .semibold : .regular))
+                .foregroundStyle(isSelected ? Color.accentColor : .primary)
+                .lineLimit(1)
+        }
+        .padding(4)
     }
 
     @ViewBuilder
@@ -3174,6 +4151,12 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                 }
                 .buttonStyle(.bordered)
                 .help(appStore.localized(.importTip))
+
+                Button { importFromLaunchOS() } label: {
+                    Label("Import LaunchOS", systemImage: "square.and.arrow.down")
+                }
+                .buttonStyle(.bordered)
+                .help("Import pages, folders, and app order from LaunchOS")
 
                 Button {
                     applyMacOS26PresetLayout()
@@ -3824,7 +4807,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("LaunchNext", systemImage: "keyboard")
+                        Label("BadLauncher", systemImage: "keyboard")
                             .font(.headline)
                         Text(appStore.localized(.globalShortcutDescription))
                             .font(.footnote)
@@ -5369,7 +6352,151 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                 .fixedSize(horizontal: false, vertical: true)
 
             folderLayoutModeCard
+
+            searchBarStyleCard
+
+            wallpaperBlurAndLayoutCard
         }
+    }
+
+    private var wallpaperBlurAndLayoutCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Wallpaper Blur")
+                        .font(.headline)
+                    Spacer()
+                    Text("\(Int((appStore.wallpaperBlurIntensity * 100).rounded()))%")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                Slider(value: $appStore.wallpaperBlurIntensity, in: 0.0...1.0)
+            }
+
+            Divider()
+
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Sort By")
+                        .font(.headline)
+                    Text("Order icons manually or sort alphabetically.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Picker("", selection: $appStore.gridSortMode) {
+                    ForEach(AppStore.GridSortMode.allCases) { mode in
+                        Text(mode.displayName).tag(mode)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(width: 145)
+            }
+
+            Divider()
+
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Fill Empty Slots")
+                        .font(.headline)
+                    Text("Moves apps forward to remove gaps across pages.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Reorganize") {
+                    appStore.fillEmptySlots()
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color(nsColor: .quaternarySystemFill))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.28), lineWidth: 0.7)
+        )
+    }
+
+    private var searchBarStyleCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 10) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.14))
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+                .frame(width: 32, height: 32)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Search Bar Style")
+                        .font(.headline)
+                    Text("Choose between Classic Liquid Glass, Classic Launchpad, or LaunchOS.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+            }
+
+            HStack(spacing: 10) {
+                searchBarStyleOption(.classicMacOS, systemImage: "sparkles")
+                searchBarStyleOption(.classicLaunchpad, systemImage: "magnifyingglass")
+                searchBarStyleOption(.launchOS, systemImage: "ellipsis.circle")
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Color(nsColor: .quaternarySystemFill))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color(nsColor: .separatorColor).opacity(0.28), lineWidth: 0.7)
+        )
+    }
+
+    private func searchBarStyleOption(_ style: AppStore.SearchBarStyle, systemImage: String) -> some View {
+        let selected = appStore.searchBarStyle == style
+
+        return Button {
+            appStore.searchBarStyle = style
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: .semibold))
+                Text(style.displayName)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if selected {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                }
+            }
+            .foregroundStyle(selected ? Color.accentColor : Color.primary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .frame(maxWidth: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .fill(selected ? Color.accentColor.opacity(0.16) : Color(nsColor: .controlBackgroundColor).opacity(0.72))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
+                    .strokeBorder(selected ? Color.accentColor.opacity(0.42) : Color(nsColor: .separatorColor).opacity(0.22), lineWidth: 0.8)
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private var folderLayoutModeCard: some View {
@@ -6118,7 +7245,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         let alert = NSAlert()
         alert.messageText = "Backup Failed"
         let message = (error as NSError).localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-        alert.informativeText = message.isEmpty ? "LaunchNext could not create a complete backup." : message
+        alert.informativeText = message.isEmpty ? "BadLauncher could not create a complete backup." : message
         alert.alertStyle = .warning
         alert.addButton(withTitle: appStore.localized(.okButton))
 
@@ -6150,6 +7277,27 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     private func importFromLaunchpad() {
         Task {
             let result = await appStore.importFromNativeLaunchpad()
+
+            DispatchQueue.main.async {
+                let alert = NSAlert()
+                if result.success {
+                    alert.messageText = appStore.localized(.importSuccessfulTitle)
+                    alert.informativeText = result.message
+                    alert.alertStyle = .informational
+                } else {
+                    alert.messageText = appStore.localized(.importFailedTitle)
+                    alert.informativeText = result.message
+                    alert.alertStyle = .warning
+                }
+                alert.addButton(withTitle: appStore.localized(.okButton))
+                AppDelegate.withModalDialog({ alert.runModal() })
+            }
+        }
+    }
+
+    private func importFromLaunchOS() {
+        Task {
+            let result = await appStore.importFromLaunchOS()
 
             DispatchQueue.main.async {
                 let alert = NSAlert()

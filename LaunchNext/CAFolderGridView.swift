@@ -92,17 +92,20 @@ final class CAFolderGridView: NSView {
     var onClose: (() -> Void)?
     var onPageStateChanged: ((Int, Int) -> Void)?
     var onVerticalScrollOffsetChanged: ((CGFloat) -> Void)?
-
-    private let baseContentInsets = NSEdgeInsets(top: 12, left: 12, bottom: 12, right: 12)
-    private var contentInsets: NSEdgeInsets {
-        var insets = baseContentInsets
-        if layoutMode == .vertical {
-            insets.top += verticalHeaderHeight
+    var onDeleteBadgeClicked: ((AppInfo) -> Void)?
+    var isJiggling: Bool = false {
+        didSet {
+            guard isJiggling != oldValue else { return }
+            updateJiggleAnimations()
         }
-        return insets
     }
-    private let columnSpacing: CGFloat = 22
-    private let rowSpacing: CGFloat = 18
+
+    private let baseContentInsets = NSEdgeInsets(top: 22, left: 26, bottom: 22, right: 26)
+    private var contentInsets: NSEdgeInsets {
+        baseContentInsets
+    }
+    private let columnSpacing: CGFloat = 16
+    private let rowSpacing: CGFloat = 12
     private let dragOutInset: CGFloat = -14
     private let pageFlipEdgeWidth: CGFloat = 60
     private let pageFlipDelay: TimeInterval = 0.4
@@ -206,7 +209,9 @@ final class CAFolderGridView: NSView {
     }
 
     private func updateLayerClipping() {
-        layer?.masksToBounds = false
+        layer?.masksToBounds = true
+        layer?.cornerRadius = 34
+        layer?.cornerCurve = .continuous
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -343,9 +348,9 @@ final class CAFolderGridView: NSView {
         let labelHeight: CGFloat = showLabels ? labelFontSize + 8 : 0
         let labelTopSpacing: CGFloat = showLabels ? 6 : 0
         let totalItemHeight = iconSize + labelTopSpacing + labelHeight
-        let minCellWidth = max(iconSize + 18, iconSize * 1.32)
-        let minCellHeight = max(totalItemHeight + 12, iconSize * 1.28)
-        let columns = max(1, min(8, Int((availableWidth + columnSpacing) / (minCellWidth + columnSpacing))))
+        let minCellWidth = max(iconSize + 14, iconSize * 1.18)
+        let minCellHeight = max(totalItemHeight + 4, iconSize * 1.18)
+        let columns = max(1, min(7, Int((availableWidth + columnSpacing) / (minCellWidth + columnSpacing))))
         let usableWidth = max(1, availableWidth - CGFloat(columns - 1) * columnSpacing)
         let cellWidth = usableWidth / CGFloat(columns)
 
@@ -420,6 +425,50 @@ final class CAFolderGridView: NSView {
             selectedIndex = apps.indices.first
         }
         updateLayout(animated: false)
+        if isJiggling {
+            updateJiggleAnimations()
+        }
+    }
+
+    private func updateJiggleAnimations() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (index, layer) in appLayers.enumerated() {
+            guard index < apps.count else { continue }
+            let app = apps[index]
+            if let iconLayer = layer.sublayers?.first(where: { $0.name == "icon" }) {
+                if isJiggling {
+                    IconJiggleAnimation.apply(to: iconLayer, seed: index + 1)
+                } else {
+                    IconJiggleAnimation.remove(from: iconLayer)
+                }
+                if let deleteBadge = iconLayer.sublayers?.first(where: { $0.name == IconJiggleAnimation.deleteBadgeName }) {
+                    let shouldShow = isJiggling && AppStore.isAppUninstallable(app)
+                    IconJiggleAnimation.setDeleteBadgeVisible(deleteBadge, visible: shouldShow, animated: animationsEnabled)
+                }
+            }
+        }
+        CATransaction.commit()
+    }
+
+    private func deleteBadgeApp(at point: CGPoint) -> AppInfo? {
+        guard isJiggling else { return nil }
+        let offsetX: CGFloat = layoutMode == .paged ? horizontalOffset : 0
+        for (index, container) in appLayers.enumerated() {
+            guard index < apps.count else { continue }
+            guard let iconLayer = container.sublayers?.first(where: { $0.name == "icon" }),
+                  let deleteBadge = iconLayer.sublayers?.first(where: { $0.name == IconJiggleAnimation.deleteBadgeName }),
+                  !deleteBadge.isHidden else { continue }
+            let badgeInView = deleteBadge.frame.offsetBy(
+                dx: offsetX + container.frame.minX + iconLayer.frame.minX,
+                dy: container.frame.minY + iconLayer.frame.minY
+            )
+            let hitRect = badgeInView.insetBy(dx: -8, dy: -8)
+            if hitRect.contains(point) {
+                return apps[index]
+            }
+        }
+        return nil
     }
 
     private func makeAppLayer(for app: AppInfo) -> CALayer {
@@ -434,6 +483,10 @@ final class CAFolderGridView: NSView {
         iconLayer.masksToBounds = false
         iconLayer.shouldRasterize = true
         iconLayer.rasterizationScale = backingScale
+
+        let deleteBadge = IconJiggleAnimation.makeDeleteBadgeLayer(scale: backingScale)
+        iconLayer.addSublayer(deleteBadge)
+
         container.addSublayer(iconLayer)
 
         let textLayer = CATextLayer()
@@ -570,6 +623,9 @@ final class CAFolderGridView: NSView {
         if let iconLayer = layer.sublayers?.first(where: { $0.name == "icon" }) {
             iconLayer.transform = CATransform3DIdentity
             iconLayer.frame = iconFrame
+            if let deleteBadge = iconLayer.sublayers?.first(where: { $0.name == IconJiggleAnimation.deleteBadgeName }) {
+                IconJiggleAnimation.layoutDeleteBadge(deleteBadge, inIconSize: iconSize)
+            }
         }
         if let textLayer = layer.sublayers?.first(where: { $0.name == "label" }) as? CATextLayer {
             textLayer.isHidden = !showLabels
@@ -718,6 +774,10 @@ final class CAFolderGridView: NSView {
         finishDropLanding()
         window?.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
+        if let appToDelete = deleteBadgeApp(at: point) {
+            onDeleteBadgeClicked?(appToDelete)
+            return
+        }
         guard let index = itemIndex(at: point) else { return }
         pressedIndex = index
         dragStartPoint = point

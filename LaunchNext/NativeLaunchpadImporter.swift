@@ -31,7 +31,240 @@ class NativeLaunchpadImporter {
         let userDir = String(data: data, encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
-        return "/private\(userDir)com.apple.dock.launchpad/db/db"
+        let basePath = "/private\(userDir)com.apple.dock.launchpad/db"
+        let nestedPath = "\(basePath)/db"
+        let fm = FileManager.default
+        var isDir: ObjCBool = false
+        if fm.fileExists(atPath: basePath, isDirectory: &isDir) {
+            if isDir.boolValue {
+                return nestedPath
+            }
+            return basePath
+        }
+        return nestedPath
+    }
+
+    /// Save current Launchpad pages and folders back into the macOS system Launchpad SQLite DB.
+    static func exportToNativeLaunchpadDatabase(items: [LaunchpadItem], itemsPerPage: Int) throws {
+        let dbPath = try nativeLaunchpadDatabasePath()
+        guard FileManager.default.fileExists(atPath: dbPath) else {
+            throw ImportError.databaseNotFound("Native Launchpad database not found")
+        }
+
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, let db else {
+            throw ImportError.databaseError("Cannot open native Launchpad database for writing")
+        }
+        defer { sqlite3_close(db) }
+
+        func execSQL(_ sql: String) throws {
+            var errMsg: UnsafeMutablePointer<CChar>?
+            if sqlite3_exec(db, sql, nil, nil, &errMsg) != SQLITE_OK {
+                let msg = errMsg.map { String(cString: $0) } ?? "SQLite error"
+                sqlite3_free(errMsg)
+                throw ImportError.databaseError(msg)
+            }
+        }
+
+        // Map existing app item_ids by bundleid and lowercased title
+        var bundleToItemID: [String: Int64] = [:]
+        var titleToItemID: [String: Int64] = [:]
+        do {
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, "SELECT item_id, bundleid, title FROM apps;", -1, &stmt, nil) == SQLITE_OK {
+                defer { sqlite3_finalize(stmt) }
+                while sqlite3_step(stmt) == SQLITE_ROW {
+                    let itemID = sqlite3_column_int64(stmt, 0)
+                    if let cBundle = sqlite3_column_text(stmt, 1) {
+                        let bundle = String(cString: cBundle).lowercased()
+                        if !bundle.isEmpty { bundleToItemID[bundle] = itemID }
+                    }
+                    if let cTitle = sqlite3_column_text(stmt, 2) {
+                        let title = String(cString: cTitle).lowercased()
+                        if !title.isEmpty { titleToItemID[title] = itemID }
+                    }
+                }
+            }
+        }
+
+        // Find root container (type = 1, parent_id = 0) and existing root pages (type = 3)
+        var rootID: Int64 = 1
+        do {
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, "SELECT rowid FROM items WHERE type = 1 AND parent_id = 0 LIMIT 1;", -1, &stmt, nil) == SQLITE_OK {
+                defer { sqlite3_finalize(stmt) }
+                if sqlite3_step(stmt) == SQLITE_ROW {
+                    rootID = sqlite3_column_int64(stmt, 0)
+                }
+            }
+        }
+
+        var existingRootPages: [Int64] = []
+        do {
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(db, "SELECT rowid FROM items WHERE type = 3 AND parent_id = ? ORDER BY ordering ASC;", -1, &stmt, nil) == SQLITE_OK {
+                defer { sqlite3_finalize(stmt) }
+                sqlite3_bind_int64(stmt, 1, rootID)
+                while sqlite3_step(stmt) == SQLITE_ROW {
+                    existingRootPages.append(sqlite3_column_int64(stmt, 0))
+                }
+            }
+        }
+
+        // Map existing groups (folders) by lowercased title to preserve rowids when possible
+        var existingFolderByTitle: [String: (groupID: Int64, pageID: Int64)] = [:]
+        do {
+            var stmt: OpaquePointer?
+            let sql = """
+            SELECT g.item_id, g.title, p.rowid
+            FROM groups g
+            LEFT JOIN items p ON p.parent_id = g.item_id AND p.type = 3
+            ORDER BY p.ordering ASC;
+            """
+            if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+                defer { sqlite3_finalize(stmt) }
+                while sqlite3_step(stmt) == SQLITE_ROW {
+                    let groupID = sqlite3_column_int64(stmt, 0)
+                    let title = sqlite3_column_text(stmt, 1).map { String(cString: $0) } ?? ""
+                    let pageID = sqlite3_column_int64(stmt, 2)
+                    let key = title.lowercased()
+                    if existingFolderByTitle[key] == nil, pageID > 0 {
+                        existingFolderByTitle[key] = (groupID, pageID)
+                    }
+                }
+            }
+        }
+
+        func resolveAppItemID(_ app: AppInfo) -> Int64? {
+            if let bundleID = Bundle(url: app.url)?.bundleIdentifier?.lowercased(),
+               let id = bundleToItemID[bundleID] {
+                return id
+            }
+            if let id = titleToItemID[app.name.lowercased()] {
+                return id
+            }
+            let fileStem = app.url.deletingPathExtension().lastPathComponent.lowercased()
+            return titleToItemID[fileStem]
+        }
+
+        let perPage = max(1, itemsPerPage)
+        let pageCount = max(1, Int(ceil(Double(items.count) / Double(perPage))))
+
+        try execSQL("BEGIN IMMEDIATE TRANSACTION;")
+        do {
+            try execSQL("UPDATE dbinfo SET value = 1 WHERE key = 'ignore_items_update_triggers';")
+
+            // Ensure enough root pages exist
+            var rootPages = existingRootPages
+            while rootPages.count < pageCount {
+                let uuid = UUID().uuidString
+                let order = Int64(rootPages.count)
+                var stmt: OpaquePointer?
+                if sqlite3_prepare_v2(db, "INSERT INTO items (uuid, flags, type, parent_id, ordering) VALUES (?, 0, 3, ?, ?);", -1, &stmt, nil) == SQLITE_OK {
+                    defer { sqlite3_finalize(stmt) }
+                    let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+                    uuid.withCString { sqlite3_bind_text(stmt, 1, $0, -1, SQLITE_TRANSIENT) }
+                    sqlite3_bind_int64(stmt, 2, rootID)
+                    sqlite3_bind_int64(stmt, 3, order)
+                    if sqlite3_step(stmt) == SQLITE_DONE {
+                        rootPages.append(sqlite3_last_insert_rowid(db))
+                    }
+                }
+            }
+
+            func updateItemPlacement(itemID: Int64, parentID: Int64, ordering: Int64) {
+                var stmt: OpaquePointer?
+                if sqlite3_prepare_v2(db, "UPDATE items SET parent_id = ?, ordering = ? WHERE rowid = ?;", -1, &stmt, nil) == SQLITE_OK {
+                    defer { sqlite3_finalize(stmt) }
+                    sqlite3_bind_int64(stmt, 1, parentID)
+                    sqlite3_bind_int64(stmt, 2, ordering)
+                    sqlite3_bind_int64(stmt, 3, itemID)
+                    _ = sqlite3_step(stmt)
+                }
+            }
+
+            func ensureFolder(named name: String) -> (groupID: Int64, pageID: Int64)? {
+                let key = name.lowercased()
+                if let existing = existingFolderByTitle[key] {
+                    return existing
+                }
+                let groupUUID = UUID().uuidString
+                let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+                var groupID: Int64 = 0
+                var stmt: OpaquePointer?
+                if sqlite3_prepare_v2(db, "INSERT INTO items (uuid, flags, type, parent_id, ordering) VALUES (?, 0, 2, ?, 0);", -1, &stmt, nil) == SQLITE_OK {
+                    defer { sqlite3_finalize(stmt) }
+                    groupUUID.withCString { sqlite3_bind_text(stmt, 1, $0, -1, SQLITE_TRANSIENT) }
+                    sqlite3_bind_int64(stmt, 2, rootPages[0])
+                    if sqlite3_step(stmt) == SQLITE_DONE {
+                        groupID = sqlite3_last_insert_rowid(db)
+                    }
+                }
+                guard groupID > 0 else { return nil }
+
+                var gStmt: OpaquePointer?
+                if sqlite3_prepare_v2(db, "INSERT OR REPLACE INTO groups (item_id, category_id, title) VALUES (?, NULL, ?);", -1, &gStmt, nil) == SQLITE_OK {
+                    defer { sqlite3_finalize(gStmt) }
+                    sqlite3_bind_int64(gStmt, 1, groupID)
+                    name.withCString { sqlite3_bind_text(gStmt, 2, $0, -1, SQLITE_TRANSIENT) }
+                    _ = sqlite3_step(gStmt)
+                }
+
+                let pageUUID = UUID().uuidString
+                var pageID: Int64 = 0
+                var pStmt: OpaquePointer?
+                if sqlite3_prepare_v2(db, "INSERT INTO items (uuid, flags, type, parent_id, ordering) VALUES (?, 0, 3, ?, 0);", -1, &pStmt, nil) == SQLITE_OK {
+                    defer { sqlite3_finalize(pStmt) }
+                    pageUUID.withCString { sqlite3_bind_text(pStmt, 1, $0, -1, SQLITE_TRANSIENT) }
+                    sqlite3_bind_int64(pStmt, 2, groupID)
+                    if sqlite3_step(pStmt) == SQLITE_DONE {
+                        pageID = sqlite3_last_insert_rowid(db)
+                    }
+                }
+                guard pageID > 0 else { return nil }
+                existingFolderByTitle[key] = (groupID, pageID)
+                return (groupID, pageID)
+            }
+
+            for (globalIndex, item) in items.enumerated() {
+                let pageIndex = min(globalIndex / perPage, rootPages.count - 1)
+                let slotOrder = Int64(globalIndex % perPage)
+                let parentPageID = rootPages[pageIndex]
+
+                switch item {
+                case .app(let app):
+                    if let appItemID = resolveAppItemID(app) {
+                        updateItemPlacement(itemID: appItemID, parentID: parentPageID, ordering: slotOrder)
+                    }
+                case .folder(let folder):
+                    if let (groupID, folderPageID) = ensureFolder(named: folder.name) {
+                        updateItemPlacement(itemID: groupID, parentID: parentPageID, ordering: slotOrder)
+                        let SQLITE_TRANSIENT = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+                        var titleStmt: OpaquePointer?
+                        if sqlite3_prepare_v2(db, "UPDATE groups SET title = ? WHERE item_id = ?;", -1, &titleStmt, nil) == SQLITE_OK {
+                            defer { sqlite3_finalize(titleStmt) }
+                            folder.name.withCString { sqlite3_bind_text(titleStmt, 1, $0, -1, SQLITE_TRANSIENT) }
+                            sqlite3_bind_int64(titleStmt, 2, groupID)
+                            _ = sqlite3_step(titleStmt)
+                        }
+                        for (appOrder, app) in folder.apps.enumerated() {
+                            if let appItemID = resolveAppItemID(app) {
+                                updateItemPlacement(itemID: appItemID, parentID: folderPageID, ordering: Int64(appOrder))
+                            }
+                        }
+                    }
+                case .empty, .missingApp:
+                    break
+                }
+            }
+
+            try execSQL("UPDATE dbinfo SET value = 0 WHERE key = 'ignore_items_update_triggers';")
+            try execSQL("COMMIT;")
+        } catch {
+            _ = try? execSQL("UPDATE dbinfo SET value = 0 WHERE key = 'ignore_items_update_triggers';")
+            _ = try? execSQL("ROLLBACK;")
+            throw error
+        }
     }
 
     static func hasNativeLaunchpadDatabase() -> Bool {
@@ -89,6 +322,170 @@ class NativeLaunchpadImporter {
         return result
     }
 
+    /// Import layout directly from LaunchOS (`~/Library/Application Support/LaunchOS/LaunchOS.sqlite`)
+    func importFromLaunchOS(databaseURL: URL? = nil) throws -> ImportResult {
+        let fm = FileManager.default
+        let sourceURL = databaseURL ?? fm.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/LaunchOS/LaunchOS.sqlite")
+        guard fm.fileExists(atPath: sourceURL.path) else {
+            throw ImportError.databaseNotFound("LaunchOS database not found at \(sourceURL.path)")
+        }
+
+        // Copy .sqlite + -wal + -shm into a temporary folder so WAL entries are safely readable even while LaunchOS is running.
+        let tempDir = fm.temporaryDirectory.appendingPathComponent("LaunchOSImport-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let tempDB = tempDir.appendingPathComponent("LaunchOS.sqlite")
+        try fm.copyItem(at: sourceURL, to: tempDB)
+        for suffix in ["-wal", "-shm"] {
+            let sidecarSrc = URL(fileURLWithPath: sourceURL.path + suffix)
+            if fm.fileExists(atPath: sidecarSrc.path) {
+                try? fm.copyItem(at: sidecarSrc, to: URL(fileURLWithPath: tempDB.path + suffix))
+            }
+        }
+
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(tempDB.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db else {
+            let msg = db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "Unable to open LaunchOS database"
+            if let db { sqlite3_close(db) }
+            throw ImportError.databaseError(msg)
+        }
+        defer { sqlite3_close(db) }
+
+        struct LaunchOSGroup {
+            let pk: Int
+            let isFolder: Bool
+            let page: Int
+            let order: Int
+            let name: String
+        }
+        struct LaunchOSApp {
+            let groupPK: Int
+            let order: Int
+            let name: String
+            let bundleId: String
+            let rawURL: String
+        }
+
+        var groups: [LaunchOSGroup] = []
+        do {
+            var stmt: OpaquePointer?
+            let query = "SELECT Z_PK, COALESCE(ZISFOLDER, 0), COALESCE(ZPAGE, 0), COALESCE(ZORDER, 0), COALESCE(ZNAME, '') FROM ZGROUPENTITY ORDER BY ZPAGE, ZORDER, Z_PK"
+            guard sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK else {
+                throw ImportError.databaseError("Failed to query LaunchOS ZGROUPENTITY")
+            }
+            defer { sqlite3_finalize(stmt) }
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                let pk = Int(sqlite3_column_int(stmt, 0))
+                let isFolder = sqlite3_column_int(stmt, 1) != 0
+                let page = Int(sqlite3_column_int(stmt, 2))
+                let order = Int(sqlite3_column_int(stmt, 3))
+                let name = sqlite3_column_text(stmt, 4).map { String(cString: $0) } ?? ""
+                groups.append(LaunchOSGroup(pk: pk, isFolder: isFolder, page: page, order: order, name: name))
+            }
+        }
+
+        var appsByGroup: [Int: [LaunchOSApp]] = [:]
+        do {
+            var stmt: OpaquePointer?
+            let query = "SELECT COALESCE(ZGROUP, 0), COALESCE(ZORDER, 0), COALESCE(ZNAME, ''), COALESCE(ZBUNDLEID, ''), COALESCE(ZURL, '') FROM ZAPPENTITY WHERE COALESCE(ZHIDDEN, 0) = 0 ORDER BY ZGROUP, ZORDER, Z_PK"
+            guard sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK else {
+                throw ImportError.databaseError("Failed to query LaunchOS ZAPPENTITY")
+            }
+            defer { sqlite3_finalize(stmt) }
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                let groupPK = Int(sqlite3_column_int(stmt, 0))
+                let order = Int(sqlite3_column_int(stmt, 1))
+                let name = sqlite3_column_text(stmt, 2).map { String(cString: $0) } ?? ""
+                let bundleId = sqlite3_column_text(stmt, 3).map { String(cString: $0) } ?? ""
+                let rawURL = sqlite3_column_text(stmt, 4).map { String(cString: $0) } ?? ""
+                appsByGroup[groupPK, default: []].append(
+                    LaunchOSApp(groupPK: groupPK, order: order, name: name, bundleId: bundleId, rawURL: rawURL)
+                )
+            }
+        }
+
+        func resolveApp(_ entry: LaunchOSApp) -> AppInfo? {
+            if !entry.rawURL.isEmpty,
+               let parsedURL = URL(string: entry.rawURL)?.standardizedFileURL,
+               fm.fileExists(atPath: parsedURL.path) {
+                return AppInfo.from(url: parsedURL,
+                                    preferredName: entry.name.isEmpty ? nil : entry.name,
+                                    loadIcon: PerformanceMode.current == .full)
+            }
+            if !entry.bundleId.isEmpty {
+                return findLocalApp(bundleId: entry.bundleId, title: entry.name)
+            }
+            return nil
+        }
+
+        try clearExistingData()
+
+        var convertedApps = 0
+        var convertedFolders = 0
+        var failedApps: [String] = []
+
+        let groupedByPage = Dictionary(grouping: groups, by: { $0.page })
+        let sortedPages = groupedByPage.keys.sorted()
+
+        for (normalizedPageIndex, rawPage) in sortedPages.enumerated() {
+            let pageGroups = (groupedByPage[rawPage] ?? []).sorted {
+                if $0.order != $1.order { return $0.order < $1.order }
+                return $0.pk < $1.pk
+            }
+
+            var occupied = Set<Int>()
+            var maxPos = -1
+
+            for group in pageGroups {
+                let children = (appsByGroup[group.pk] ?? []).sorted { $0.order < $1.order }
+                guard !children.isEmpty else { continue }
+
+                var slot = max(0, group.order)
+                while occupied.contains(slot) { slot += 1 }
+
+                if group.isFolder {
+                    var folderApps: [AppInfo] = []
+                    for child in children {
+                        if let resolved = resolveApp(child) {
+                            folderApps.append(resolved)
+                            convertedApps += 1
+                        } else if !child.name.isEmpty {
+                            failedApps.append(child.name)
+                        }
+                    }
+                    guard !folderApps.isEmpty else { continue }
+                    let trimmedName = group.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let finalName = trimmedName.isEmpty ? "Folder" : trimmedName
+                    try saveFolderToPosition(name: finalName, apps: folderApps, pageIndex: normalizedPageIndex, position: slot)
+                    occupied.insert(slot)
+                    maxPos = max(maxPos, slot)
+                    convertedFolders += 1
+                } else {
+                    let entry = children[0]
+                    if let resolved = resolveApp(entry) {
+                        try saveAppToPosition(appInfo: resolved, pageIndex: normalizedPageIndex, position: slot)
+                        occupied.insert(slot)
+                        maxPos = max(maxPos, slot)
+                        convertedApps += 1
+                    } else if !entry.name.isEmpty {
+                        failedApps.append(entry.name)
+                    }
+                }
+            }
+
+            if maxPos >= 0 {
+                for pos in 0...maxPos where !occupied.contains(pos) {
+                    try saveEmptySlot(pageIndex: normalizedPageIndex, position: pos)
+                }
+            }
+        }
+
+        try modelContext.save()
+        return ImportResult(convertedApps: convertedApps, convertedFolders: convertedFolders, failedApps: failedApps)
+    }
+
     /// 从指定的数据库路径导入（适配旧版 apps/groups/items 架构）
     func importFromDatabasePath(_ dbPath: String) throws -> ImportResult {
         guard FileManager.default.fileExists(atPath: dbPath) else {
@@ -136,6 +533,215 @@ class NativeLaunchpadImporter {
         }
 
         return try importFromDatabasePath(dbPath)
+    }
+
+    /// Import from a folder containing macOS Launchpad `db` (and optional `db-shm` / `db-wal`) files
+    func importFromLaunchpadDBFolder(at folderURL: URL) throws -> ImportResult {
+        let fm = FileManager.default
+        let srcDB = folderURL.appendingPathComponent("db")
+        guard fm.fileExists(atPath: srcDB.path) else {
+            throw ImportError.databaseNotFound("No 'db' file found in the selected folder.")
+        }
+
+        // Copy db, db-shm, db-wal into a temp folder so SQLite can safely read WAL even from read-only media
+        let tmpDir = fm.temporaryDirectory.appendingPathComponent("LNImportDBFolder_\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
+
+        for name in ["db", "db-shm", "db-wal"] {
+            let src = folderURL.appendingPathComponent(name)
+            if fm.fileExists(atPath: src.path) {
+                try fm.copyItem(at: src, to: tmpDir.appendingPathComponent(name))
+            }
+        }
+
+        return try importFromDatabasePath(tmpDir.appendingPathComponent("db").path)
+    }
+
+    /// Shared SQLite Launchpad database writer used by both `.lmy` export and Launchpad DB folder export
+    static func writeLaunchpadDatabase(items: [LaunchpadItem], itemsPerPage: Int, to dbURL: URL, enableWAL: Bool = false) throws {
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil) == SQLITE_OK,
+              let db else {
+            throw ImportError.databaseError("Failed to create Launchpad database.")
+        }
+
+        let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+
+        func execSQL(_ sql: String) throws {
+            var errMsg: UnsafeMutablePointer<CChar>?
+            if sqlite3_exec(db, sql, nil, nil, &errMsg) != SQLITE_OK {
+                let message = errMsg.map { String(cString: $0) } ?? "Unknown SQLite error"
+                sqlite3_free(errMsg)
+                throw ImportError.databaseError(message)
+            }
+        }
+
+        do {
+            if enableWAL {
+                try execSQL("PRAGMA journal_mode=WAL;")
+            }
+            try execSQL("""
+                CREATE TABLE items (
+                    rowid INTEGER PRIMARY KEY,
+                    uuid VARCHAR,
+                    flags INTEGER,
+                    type INTEGER,
+                    parent_id INTEGER,
+                    ordering INTEGER
+                );
+                CREATE TABLE apps (
+                    item_id INTEGER PRIMARY KEY,
+                    title VARCHAR,
+                    bundleid VARCHAR,
+                    storeid VARCHAR
+                );
+                CREATE TABLE groups (
+                    item_id INTEGER PRIMARY KEY,
+                    category_id INTEGER,
+                    title VARCHAR
+                );
+                INSERT INTO items (rowid, uuid, flags, type, parent_id, ordering)
+                VALUES (1, 'ROOTPAGE', 0, 1, 0, 0);
+            """)
+
+            var insertItemStmt: OpaquePointer?
+            var insertAppStmt: OpaquePointer?
+            var insertGroupStmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "INSERT INTO items (rowid, uuid, flags, type, parent_id, ordering) VALUES (?, ?, 0, ?, ?, ?);", -1, &insertItemStmt, nil) == SQLITE_OK,
+                  sqlite3_prepare_v2(db, "INSERT INTO apps (item_id, title, bundleid, storeid) VALUES (?, ?, ?, '');", -1, &insertAppStmt, nil) == SQLITE_OK,
+                  sqlite3_prepare_v2(db, "INSERT INTO groups (item_id, category_id, title) VALUES (?, 0, ?);", -1, &insertGroupStmt, nil) == SQLITE_OK else {
+                throw ImportError.databaseError("Failed to prepare SQLite statements.")
+            }
+            defer {
+                sqlite3_finalize(insertItemStmt)
+                sqlite3_finalize(insertAppStmt)
+                sqlite3_finalize(insertGroupStmt)
+            }
+
+            var nextRowId: Int32 = 2
+            func insertItem(type: Int32, parentId: Int32, ordering: Int32) throws -> Int32 {
+                let rowId = nextRowId
+                nextRowId += 1
+                sqlite3_reset(insertItemStmt)
+                sqlite3_clear_bindings(insertItemStmt)
+                sqlite3_bind_int(insertItemStmt, 1, rowId)
+                let uuidStr = UUID().uuidString
+                uuidStr.withCString { sqlite3_bind_text(insertItemStmt, 2, $0, -1, transient) }
+                sqlite3_bind_int(insertItemStmt, 3, type)
+                sqlite3_bind_int(insertItemStmt, 4, parentId)
+                sqlite3_bind_int(insertItemStmt, 5, ordering)
+                guard sqlite3_step(insertItemStmt) == SQLITE_DONE else {
+                    throw ImportError.databaseError("Failed to insert layout item.")
+                }
+                return rowId
+            }
+
+            func insertApp(itemId: Int32, app: AppInfo) throws {
+                let bundleId = Bundle(url: app.url)?.bundleIdentifier ?? ""
+                sqlite3_reset(insertAppStmt)
+                sqlite3_clear_bindings(insertAppStmt)
+                sqlite3_bind_int(insertAppStmt, 1, itemId)
+                app.name.withCString { sqlite3_bind_text(insertAppStmt, 2, $0, -1, transient) }
+                bundleId.withCString { sqlite3_bind_text(insertAppStmt, 3, $0, -1, transient) }
+                guard sqlite3_step(insertAppStmt) == SQLITE_DONE else {
+                    throw ImportError.databaseError("Failed to insert app row.")
+                }
+            }
+
+            func insertGroup(itemId: Int32, title: String) throws {
+                sqlite3_reset(insertGroupStmt)
+                sqlite3_clear_bindings(insertGroupStmt)
+                sqlite3_bind_int(insertGroupStmt, 1, itemId)
+                title.withCString { sqlite3_bind_text(insertGroupStmt, 2, $0, -1, transient) }
+                guard sqlite3_step(insertGroupStmt) == SQLITE_DONE else {
+                    throw ImportError.databaseError("Failed to insert folder row.")
+                }
+            }
+
+            let perPage = max(1, itemsPerPage)
+            let pageCount = max(1, (items.count + perPage - 1) / perPage)
+
+            try execSQL("BEGIN TRANSACTION;")
+            for pageIndex in 0..<pageCount {
+                let pageRowId = try insertItem(type: 3, parentId: 1, ordering: Int32(pageIndex))
+                let start = pageIndex * perPage
+                let end = min(start + perPage, items.count)
+                guard start < end else { continue }
+
+                for slotIndex in start..<end {
+                    let ordering = Int32(slotIndex - start)
+                    switch items[slotIndex] {
+                    case .app(let appInfo):
+                        let appRowId = try insertItem(type: 4, parentId: pageRowId, ordering: ordering)
+                        try insertApp(itemId: appRowId, app: appInfo)
+                    case .folder(let folderInfo):
+                        let folderRowId = try insertItem(type: 2, parentId: pageRowId, ordering: ordering)
+                        try insertGroup(itemId: folderRowId, title: folderInfo.name)
+                        let folderPageRowId = try insertItem(type: 3, parentId: folderRowId, ordering: 0)
+                        for (childIndex, childApp) in folderInfo.apps.enumerated() {
+                            let childRowId = try insertItem(type: 4, parentId: folderPageRowId, ordering: Int32(childIndex))
+                            try insertApp(itemId: childRowId, app: childApp)
+                        }
+                    case .empty, .missingApp:
+                        continue
+                    }
+                }
+            }
+            try execSQL("COMMIT;")
+        } catch {
+            sqlite3_close(db)
+            throw error
+        }
+        sqlite3_close(db)
+    }
+
+    /// Export current BadLauncher layout into a folder containing macOS Launchpad `db`, `db-shm`, and `db-wal` files
+    static func exportLaunchpadDBFolder(items: [LaunchpadItem], itemsPerPage: Int, to parentFolder: URL) throws -> URL {
+        let fm = FileManager.default
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd_HHmmss"
+        let destDir = parentFolder.appendingPathComponent("Launchpad_DB_\(formatter.string(from: Date()))", isDirectory: true)
+        try fm.createDirectory(at: destDir, withIntermediateDirectories: true)
+
+        let dbURL = destDir.appendingPathComponent("db")
+        try writeLaunchpadDatabase(items: items, itemsPerPage: itemsPerPage, to: dbURL, enableWAL: true)
+
+        // Ensure companion db-shm and db-wal files exist alongside db for direct drop-in transfer to older Macs
+        for companion in ["db-shm", "db-wal"] {
+            let companionURL = destDir.appendingPathComponent(companion)
+            if !fm.fileExists(atPath: companionURL.path) {
+                fm.createFile(atPath: companionURL.path, contents: Data())
+            }
+        }
+        return destDir
+    }
+
+    /// Export current BadLauncher layout into a Launchpad Manager (.lmy) archive containing SQLite `db`
+    static func exportToLMY(items: [LaunchpadItem], itemsPerPage: Int, to destURL: URL) throws {
+        let fm = FileManager.default
+        let tmpDir = fm.temporaryDirectory.appendingPathComponent("LNExportLMY_\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: tmpDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tmpDir) }
+
+        let dbURL = tmpDir.appendingPathComponent("db")
+        try writeLaunchpadDatabase(items: items, itemsPerPage: itemsPerPage, to: dbURL, enableWAL: false)
+
+        if fm.fileExists(atPath: destURL.path) {
+            try fm.removeItem(at: destURL)
+        }
+
+        let zipTask = Process()
+        zipTask.executableURL = URL(fileURLWithPath: "/usr/bin/zip")
+        zipTask.arguments = ["-j", "-q", destURL.path, dbURL.path]
+        let pipe = Pipe()
+        zipTask.standardOutput = pipe
+        zipTask.standardError = pipe
+        try zipTask.run()
+        zipTask.waitUntilExit()
+        guard zipTask.terminationStatus == 0 else {
+            throw ImportError.systemError("Failed to package .lmy archive.")
+        }
     }
 
     // MARK: - 私有方法
@@ -712,13 +1318,13 @@ struct ImportResult {
 
     var summary: String {
         var lines = [
-            "✅ Import Completed!",
-            "📱 Apps: \(convertedApps)",
-            "📁 Folders: \(convertedFolders)"
+            "Import Completed",
+            "Apps: \(convertedApps)",
+            "Folders: \(convertedFolders)"
         ]
 
         if !failedApps.isEmpty {
-            lines.append("⚠️ Not found: \(failedApps.count)")
+            lines.append("Not found: \(failedApps.count)")
         }
         
         return lines.joined(separator: "\n")

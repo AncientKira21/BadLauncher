@@ -27,9 +27,9 @@ struct LaunchpadPageIndicator: View {
                 } label: {
                     Circle()
                         .fill((dotStyle.map { $0.usesWhiteText ? Color.white : Color.black } ?? .primary)
-                            .opacity(currentPage == index ? 1 : (showsHover ? 0.75 : 0.55)))
-                        .frame(width: 8, height: 8)
-                        .frame(width: 16, height: 28)
+                            .opacity(currentPage == index ? 1 : (showsHover ? 0.70 : 0.38)))
+                        .frame(width: 7, height: 7)
+                        .frame(width: 14, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)

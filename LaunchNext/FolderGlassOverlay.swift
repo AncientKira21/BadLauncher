@@ -88,6 +88,24 @@ final class FolderGlassOverlay: NSView {
     private var entries: [ObjectIdentifier: Entry] = [:]
     // At most the active target and one outgoing creation preview.
     private var creationEntries: [Entry] = []
+    private var isJiggling = false
+
+    func setJiggling(_ enabled: Bool) {
+        isJiggling = enabled
+        var seed = 1
+        for entry in entries.values {
+            guard !entry.glass.isHidden else { continue }
+            if enabled {
+                entry.glass.wantsLayer = true
+                if let layer = entry.glass.layer {
+                    IconJiggleAnimation.apply(to: layer, seed: seed)
+                }
+            } else if let layer = entry.glass.layer {
+                IconJiggleAnimation.remove(from: layer)
+            }
+            seed += 1
+        }
+    }
     private var lastContainers: [CALayer] = []
     private weak var lastPage: CALayer?
     private weak var lastRoot: CALayer?
@@ -293,6 +311,12 @@ final class FolderGlassOverlay: NSView {
                 dy: entry.isCreation ? 0 : -glassRect.minY)
             if entry.preview.frame != iconRect { entry.preview.frame = iconRect }
             entry.updatePreviewContents()
+            if isJiggling {
+                entry.glass.wantsLayer = true
+                if let layer = entry.glass.layer {
+                    IconJiggleAnimation.apply(to: layer, seed: abs(key.hashValue) % 997 + 1)
+                }
+            }
             if let materialHandoff {
                 // Request animation backing only after AppKit has attached and
                 // positioned this view. Doing it in Entry.init changes paging
