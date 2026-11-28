@@ -53,8 +53,8 @@ INSTALLER_SIGN_ID="$(security find-identity -v | grep -v "REVOKED" | grep "Devel
 if [ "$SKIP_BUILD" = "0" ]; then
   echo "==> Building BadLauncher ($CONFIG)..."
   xcodebuild \
-    -project "$ROOT_DIR/LaunchNext.xcodeproj" \
-    -scheme LaunchNext \
+    -project "$ROOT_DIR/BadLauncher.xcodeproj" \
+    -scheme BadLauncher \
     -configuration "$CONFIG" \
     -derivedDataPath "$DERIVED" \
     CODE_SIGNING_ALLOWED=NO \
@@ -65,10 +65,10 @@ if [ "$SKIP_BUILD" = "0" ]; then
   BUILT_APP="$DERIVED/Build/Products/$CONFIG/BadLauncher.app"
   ditto --norsrc "$BUILT_APP" "$STAGE/BadLauncher.app"
 
-  if [ -d "$ROOT_DIR/LaunchNext/LaunchpadAppIcon.icon" ]; then
+  if [ -d "$ROOT_DIR/BadLauncher/LaunchpadAppIcon.icon" ]; then
     ICON_TMP="$STAGE/launchpad_icon_out"
     mkdir -p "$ICON_TMP"
-    xcrun actool "$ROOT_DIR/LaunchNext/LaunchpadAppIcon.icon" \
+    xcrun actool "$ROOT_DIR/BadLauncher/LaunchpadAppIcon.icon" \
       --compile "$ICON_TMP" \
       --app-icon LaunchpadAppIcon \
       --minimum-deployment-target 26.0 \
@@ -79,10 +79,10 @@ if [ "$SKIP_BUILD" = "0" ]; then
     fi
   fi
 
-  if [ -d "$ROOT_DIR/LaunchNext/LaunchpadMacOS27Icon.icon" ]; then
+  if [ -d "$ROOT_DIR/BadLauncher/LaunchpadMacOS27Icon.icon" ]; then
     ICON27_TMP="$STAGE/launchpad27_icon_out"
     mkdir -p "$ICON27_TMP"
-    xcrun actool "$ROOT_DIR/LaunchNext/LaunchpadMacOS27Icon.icon" \
+    xcrun actool "$ROOT_DIR/BadLauncher/LaunchpadMacOS27Icon.icon" \
       --compile "$ICON27_TMP" \
       --app-icon LaunchpadMacOS27Icon \
       --minimum-deployment-target 26.0 \

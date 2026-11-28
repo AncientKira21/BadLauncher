@@ -17,8 +17,8 @@
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "0D1B0B3F2E4CDE460083EEF9"
                BuildableName = "BadLauncher.app"
-               BlueprintName = "LaunchNext"
-               ReferencedContainer = "container:LaunchNext.xcodeproj">
+               BlueprintName = "BadLauncher"
+               ReferencedContainer = "container:BadLauncher.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
          <BuildActionEntry
@@ -30,9 +30,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "B10000082F70000100ABCDEF"
-               BuildableName = "LaunchNextTests.xctest"
-               BlueprintName = "LaunchNextTests"
-               ReferencedContainer = "container:LaunchNext.xcodeproj">
+               BuildableName = "BadLauncherTests.xctest"
+               BlueprintName = "BadLauncherTests"
+               ReferencedContainer = "container:BadLauncher.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
       </BuildActionEntries>
@@ -50,9 +50,9 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "B10000082F70000100ABCDEF"
-               BuildableName = "LaunchNextTests.xctest"
-               BlueprintName = "LaunchNextTests"
-               ReferencedContainer = "container:LaunchNext.xcodeproj">
+               BuildableName = "BadLauncherTests.xctest"
+               BlueprintName = "BadLauncherTests"
+               ReferencedContainer = "container:BadLauncher.xcodeproj">
             </BuildableReference>
          </TestableReference>
       </Testables>
@@ -73,8 +73,8 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "0D1B0B3F2E4CDE460083EEF9"
             BuildableName = "BadLauncher.app"
-            BlueprintName = "LaunchNext"
-            ReferencedContainer = "container:LaunchNext.xcodeproj">
+            BlueprintName = "BadLauncher"
+            ReferencedContainer = "container:BadLauncher.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </LaunchAction>
@@ -90,8 +90,8 @@
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "0D1B0B3F2E4CDE460083EEF9"
             BuildableName = "BadLauncher.app"
-            BlueprintName = "LaunchNext"
-            ReferencedContainer = "container:LaunchNext.xcodeproj">
+            BlueprintName = "BadLauncher"
+            ReferencedContainer = "container:BadLauncher.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
    </ProfileAction>

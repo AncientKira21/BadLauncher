@@ -69,26 +69,26 @@
 		A1E2B5CC2F4A8A1B00F12345 /* pt-BR */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "pt-BR"; path = "pt-BR.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		A1E2B5CD2F4A8A1B00F12345 /* zh-Hant */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = "zh-Hant"; path = "zh-Hant.lproj/Localizable.strings"; sourceTree = "<group>"; };
 		A1E2B5CE2F4A8A1B00F12345 /* pl */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = pl; path = pl.lproj/Localizable.strings; sourceTree = "<group>"; };
-		B10000012F70000100ABCDEF /* LaunchNextTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = LaunchNextTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
-		B10000212F70000100ABCDEF /* GridReorderPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GridReorderPlan.swift; path = LaunchNext/GridReorderPlan.swift; sourceTree = SOURCE_ROOT; };
-		B10000232F70000100ABCDEF /* CompactWindowLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CompactWindowLayout.swift; path = LaunchNext/CompactWindowLayout.swift; sourceTree = SOURCE_ROOT; };
-		B10000312F70000100ABCDEF /* FolderIconBitmapCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FolderIconBitmapCache.swift; path = LaunchNext/FolderIconBitmapCache.swift; sourceTree = SOURCE_ROOT; };
-		B10000412F70000100ABCDEF /* FolderPresentationMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FolderPresentationMotion.swift; path = LaunchNext/FolderPresentationMotion.swift; sourceTree = SOURCE_ROOT; };
-		B10000512F70000100ABCDEF /* BackgroundLabelContrast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BackgroundLabelContrast.swift; path = LaunchNext/BackgroundLabelContrast.swift; sourceTree = SOURCE_ROOT; };
-		B10000612F70000100ABCDEF /* HotCornerTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HotCornerTracker.swift; path = LaunchNext/HotCornerTracker.swift; sourceTree = SOURCE_ROOT; };
+		B10000012F70000100ABCDEF /* BadLauncherTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BadLauncherTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		B10000212F70000100ABCDEF /* GridReorderPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = GridReorderPlan.swift; path = BadLauncher/GridReorderPlan.swift; sourceTree = SOURCE_ROOT; };
+		B10000232F70000100ABCDEF /* CompactWindowLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = CompactWindowLayout.swift; path = BadLauncher/CompactWindowLayout.swift; sourceTree = SOURCE_ROOT; };
+		B10000312F70000100ABCDEF /* FolderIconBitmapCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FolderIconBitmapCache.swift; path = BadLauncher/FolderIconBitmapCache.swift; sourceTree = SOURCE_ROOT; };
+		B10000412F70000100ABCDEF /* FolderPresentationMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = FolderPresentationMotion.swift; path = BadLauncher/FolderPresentationMotion.swift; sourceTree = SOURCE_ROOT; };
+		B10000512F70000100ABCDEF /* BackgroundLabelContrast.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = BackgroundLabelContrast.swift; path = BadLauncher/BackgroundLabelContrast.swift; sourceTree = SOURCE_ROOT; };
+		B10000612F70000100ABCDEF /* HotCornerTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = HotCornerTracker.swift; path = BadLauncher/HotCornerTracker.swift; sourceTree = SOURCE_ROOT; };
 		C20000012F70000100ABCDEF /* libLaunchNextContextMenuCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libLaunchNextContextMenuCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		D30000012F70000100ABCDEF /* libLaunchNextWallpaperCore.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libLaunchNextWallpaperCore.a; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		0D1B0B422E4CDE460083EEF9 /* LaunchNext */ = {
+		0D1B0B422E4CDE460083EEF9 /* BadLauncher */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = LaunchNext;
+			path = BadLauncher;
 			sourceTree = "<group>";
 		};
-		B10000022F70000100ABCDEF /* LaunchNextTests */ = {
+		B10000022F70000100ABCDEF /* BadLauncherTests */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = LaunchNextTests;
+			path = BadLauncherTests;
 			sourceTree = "<group>";
 		};
 		C20000022F70000100ABCDEF /* LaunchNextContextMenuCore */ = {
@@ -144,10 +144,10 @@
 			children = (
 				A1E2B5CB2F4A8A1B00F12345 /* Localizable.strings */,
 				0F7A6B1D3E2D4F5A6B7C8D9E /* Config */,
-				0D1B0B422E4CDE460083EEF9 /* LaunchNext */,
+				0D1B0B422E4CDE460083EEF9 /* BadLauncher */,
 				C20000022F70000100ABCDEF /* LaunchNextContextMenuCore */,
 				D30000022F70000100ABCDEF /* LaunchNextWallpaperCore */,
-				B10000022F70000100ABCDEF /* LaunchNextTests */,
+				B10000022F70000100ABCDEF /* BadLauncherTests */,
 				0D1B0B412E4CDE460083EEF9 /* Products */,
 				769FD005305ADEB4008E5EDE /* Recovered References */,
 			);
@@ -159,7 +159,7 @@
 				0D1B0B402E4CDE460083EEF9 /* BadLauncher.app */,
 				C20000012F70000100ABCDEF /* libLaunchNextContextMenuCore.a */,
 				D30000012F70000100ABCDEF /* libLaunchNextWallpaperCore.a */,
-				B10000012F70000100ABCDEF /* LaunchNextTests.xctest */,
+				B10000012F70000100ABCDEF /* BadLauncherTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -188,9 +188,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		0D1B0B3F2E4CDE460083EEF9 /* LaunchNext */ = {
+		0D1B0B3F2E4CDE460083EEF9 /* BadLauncher */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 0D1B0B4B2E4CDE480083EEF9 /* Build configuration list for PBXNativeTarget "LaunchNext" */;
+			buildConfigurationList = 0D1B0B4B2E4CDE480083EEF9 /* Build configuration list for PBXNativeTarget "BadLauncher" */;
 			buildPhases = (
 				0D1B0B3C2E4CDE460083EEF9 /* Sources */,
 				0D1B0B3D2E4CDE460083EEF9 /* Frameworks */,
@@ -204,18 +204,18 @@
 				D300000A2F70000100ABCDEF /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				0D1B0B422E4CDE460083EEF9 /* LaunchNext */,
+				0D1B0B422E4CDE460083EEF9 /* BadLauncher */,
 			);
-			name = LaunchNext;
+			name = BadLauncher;
 			packageProductDependencies = (
 			);
-			productName = LaunchNext;
+			productName = BadLauncher;
 			productReference = 0D1B0B402E4CDE460083EEF9 /* BadLauncher.app */;
 			productType = "com.apple.product-type.application";
 		};
-		B10000082F70000100ABCDEF /* LaunchNextTests */ = {
+		B10000082F70000100ABCDEF /* BadLauncherTests */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = B100000B2F70000100ABCDEF /* Build configuration list for PBXNativeTarget "LaunchNextTests" */;
+			buildConfigurationList = B100000B2F70000100ABCDEF /* Build configuration list for PBXNativeTarget "BadLauncherTests" */;
 			buildPhases = (
 				B10000042F70000100ABCDEF /* Sources */,
 				B10000032F70000100ABCDEF /* Frameworks */,
@@ -228,13 +228,13 @@
 				D300000C2F70000100ABCDEF /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
-				B10000022F70000100ABCDEF /* LaunchNextTests */,
+				B10000022F70000100ABCDEF /* BadLauncherTests */,
 			);
-			name = LaunchNextTests;
+			name = BadLauncherTests;
 			packageProductDependencies = (
 			);
-			productName = LaunchNextTests;
-			productReference = B10000012F70000100ABCDEF /* LaunchNextTests.xctest */;
+			productName = BadLauncherTests;
+			productReference = B10000012F70000100ABCDEF /* BadLauncherTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
 		C20000052F70000100ABCDEF /* LaunchNextContextMenuCore */ = {
@@ -304,7 +304,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 0D1B0B3B2E4CDE460083EEF9 /* Build configuration list for PBXProject "LaunchNext" */;
+			buildConfigurationList = 0D1B0B3B2E4CDE460083EEF9 /* Build configuration list for PBXProject "BadLauncher" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -332,10 +332,10 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				0D1B0B3F2E4CDE460083EEF9 /* LaunchNext */,
+				0D1B0B3F2E4CDE460083EEF9 /* BadLauncher */,
 				C20000052F70000100ABCDEF /* LaunchNextContextMenuCore */,
 				D30000052F70000100ABCDEF /* LaunchNextWallpaperCore */,
-				B10000082F70000100ABCDEF /* LaunchNextTests */,
+				B10000082F70000100ABCDEF /* BadLauncherTests */,
 			);
 		};
 /* End PBXProject section */
@@ -793,7 +793,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		0D1B0B3B2E4CDE460083EEF9 /* Build configuration list for PBXProject "LaunchNext" */ = {
+		0D1B0B3B2E4CDE460083EEF9 /* Build configuration list for PBXProject "BadLauncher" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				0D1B0B492E4CDE480083EEF9 /* Debug */,
@@ -802,7 +802,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		0D1B0B4B2E4CDE480083EEF9 /* Build configuration list for PBXNativeTarget "LaunchNext" */ = {
+		0D1B0B4B2E4CDE480083EEF9 /* Build configuration list for PBXNativeTarget "BadLauncher" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				0D1B0B4C2E4CDE480083EEF9 /* Debug */,
@@ -811,7 +811,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		B100000B2F70000100ABCDEF /* Build configuration list for PBXNativeTarget "LaunchNextTests" */ = {
+		B100000B2F70000100ABCDEF /* Build configuration list for PBXNativeTarget "BadLauncherTests" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				B10000092F70000100ABCDEF /* Debug */,
