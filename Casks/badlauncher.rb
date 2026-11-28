@@ -1,8 +1,8 @@
 cask "badlauncher" do
   version "2.4.3"
-  sha256 "58a277b0df59d00b44a833d0542a27e5b3aa278e58283e286f25c4ae56b64c6f"
+  sha256 "9bd682367839ab6356067423b3a73a0c3aa640afadb7fc12cc985bde9bf1d653"
 
-  url "https://github.com/AncientKira21/BadLauncher/releases/download/v#{version}/BadLauncher-#{version}.pkg"
+  url "https://github.com/AncientKira21/BadLauncher/releases/download/#{version}/BadLauncher-#{version}.pkg"
   name "BadLauncher"
   desc "Customizable macOS Launchpad replacement"
   homepage "https://github.com/AncientKira21/BadLauncher"
