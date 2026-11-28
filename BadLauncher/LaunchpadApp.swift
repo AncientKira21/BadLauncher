@@ -1953,7 +1953,6 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
     private func autoHideIfNeeded() {
         guard windowIsVisible else { return }
         guard activeModalDialogCount == 0 else { return }
-        guard !appStore.shouldShowOnboarding else { return }
         guard appStore.closeOnFocusLoss else { return }
         guard !isPerformingExternalSystemDrag else { return }
         guard !appStore.isSetting else { return }
