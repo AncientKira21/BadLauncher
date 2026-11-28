@@ -717,7 +717,68 @@ struct LaunchpadView: View {
                 let borderHighlight = controlStyle.map { ($0.usesWhiteText ? Color.white : Color.black).opacity(0.22) }
                     ?? Color.white.opacity(0.22)
 
-                if appStore.searchBarStyle == .classicMacOS || appStore.searchBarStyle == .classicLaunchpad {
+                if !config.isFullscreen {
+                    VStack(spacing: 0) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "magnifyingglass")
+                                .font(.system(size: 15, weight: .medium))
+                                .foregroundStyle(Color.primary.opacity(0.55))
+
+                            TextField("Search Applications", text: $appStore.searchText)
+                                .font(.system(size: 15, weight: .regular))
+                                .textFieldStyle(.plain)
+
+                            if !appStore.searchText.isEmpty {
+                                Button {
+                                    appStore.clearSearch()
+                                } label: {
+                                    Image(systemName: "xmark.circle.fill")
+                                        .font(.system(size: 15, weight: .regular))
+                                        .foregroundStyle(Color.primary.opacity(0.55))
+                                        .frame(width: 18, height: 18)
+                                }
+                                .buttonStyle(.plain)
+                            } else {
+                                if appStore.showQuickRefreshButton {
+                                    Button {
+                                        appStore.refresh()
+                                    } label: {
+                                        Image(systemName: "arrow.clockwise")
+                                            .font(.system(size: 14, weight: .medium))
+                                            .foregroundStyle(Color.primary.opacity(0.6))
+                                            .frame(width: 18, height: 18)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+
+                                Button {
+                                    guard !appStore.shouldShowOnboarding else { return }
+                                    appStore.isSetting = true
+                                } label: {
+                                    Image(systemName: "ellipsis.circle")
+                                        .font(.system(size: 17, weight: .regular))
+                                        .foregroundStyle(Color.primary.opacity(0.6))
+                                        .frame(width: 20, height: 20)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            guard !isFolderOpen, !appStore.shouldShowOnboarding else { return }
+                            isSearchFieldFocused = true
+                        }
+                        .disabled(isFolderOpen || appStore.shouldShowOnboarding)
+                        .allowsHitTesting(!appStore.shouldShowOnboarding)
+                        .focused($isSearchFieldFocused)
+
+                        Rectangle()
+                            .fill(Color.primary.opacity(0.10))
+                            .frame(height: 1)
+                    }
+                } else if appStore.searchBarStyle == .classicMacOS || appStore.searchBarStyle == .classicLaunchpad {
                     let isSearching = isSearchFieldFocused || !appStore.searchText.isEmpty
                     let isClassicRect = appStore.searchBarStyle == .classicLaunchpad
                     let fg = isClassicRect ? AnyShapeStyle(Color.white.opacity(0.72)) : controlForeground
@@ -878,8 +939,8 @@ struct LaunchpadView: View {
                 clampSelection()
             }
             .frame(maxWidth: .infinity)
-            .padding(.top)
-            .padding(.horizontal)
+            .padding(.top, config.isFullscreen ? 16 : 0)
+            .padding(.horizontal, config.isFullscreen ? 16 : 0)
             .background(
                 ZStack {
                     // Search and toolbar controls remain above this catcher, so

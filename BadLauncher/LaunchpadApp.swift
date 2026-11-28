@@ -7,6 +7,7 @@ import CoreImage
 import Darwin
 import Carbon
 import Carbon.HIToolbox
+import UniformTypeIdentifiers
 
 final class MenuBarAlphaController {
     static let shared = MenuBarAlphaController()
@@ -1952,11 +1953,95 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
     func applicationDidResignActive(_ notification: Notification) { autoHideIfNeeded() }
     private func autoHideIfNeeded() {
         guard windowIsVisible else { return }
-        guard appStore.closeOnFocusLoss else { return }
         guard activeModalDialogCount == 0 else { return }
+        guard appStore.closeOnFocusLoss else { return }
         guard !isPerformingExternalSystemDrag else { return }
         guard !appStore.isSetting else { return }
+        guard !(appStore.isPresentingUninstallPrompt && appStore.keepLaunchpadVisibleDuringPrompts) else { return }
         hideWindow()
+    }
+
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu(title: "BadLauncher")
+        let iconSize = NSSize(width: 16, height: 16)
+        let folderIcon: NSImage = {
+            let img = NSWorkspace.shared.icon(for: .folder).copy() as? NSImage ?? NSWorkspace.shared.icon(for: .folder)
+            img.size = iconSize
+            return img
+        }()
+
+        enum DockEntry {
+            case app(AppInfo)
+            case folder(FolderInfo)
+
+            var sortName: String {
+                switch self {
+                case .app(let app): return app.name
+                case .folder(let folder): return folder.name
+                }
+            }
+        }
+
+        var entries: [DockEntry] = []
+        var seenAppPaths: Set<String> = []
+        let hiddenPaths = appStore.hiddenAppPaths
+
+        for item in appStore.items {
+            switch item {
+            case .app(let app):
+                guard !hiddenPaths.contains(app.url.path), !seenAppPaths.contains(app.url.path) else { continue }
+                seenAppPaths.insert(app.url.path)
+                entries.append(.app(app))
+            case .folder(let folder):
+                let visibleApps = folder.apps.filter { !hiddenPaths.contains($0.url.path) }
+                guard !visibleApps.isEmpty else { continue }
+                entries.append(.folder(folder))
+            case .empty, .missingApp:
+                continue
+            }
+        }
+
+        entries.sort { $0.sortName.localizedCaseInsensitiveCompare($1.sortName) == .orderedAscending }
+
+        for entry in entries {
+            switch entry {
+            case .app(let app):
+                let item = NSMenuItem(title: app.name, action: #selector(launchDockMenuApp(_:)), keyEquivalent: "")
+                item.target = self
+                item.representedObject = app.url
+                let icon = NSWorkspace.shared.icon(forFile: app.url.path)
+                icon.size = iconSize
+                item.image = icon
+                menu.addItem(item)
+
+            case .folder(let folder):
+                let folderMenuItem = NSMenuItem(title: folder.name, action: nil, keyEquivalent: "")
+                folderMenuItem.image = folderIcon
+                let submenu = NSMenu(title: folder.name)
+                let sortedApps = folder.apps
+                    .filter { !hiddenPaths.contains($0.url.path) }
+                    .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+                for app in sortedApps {
+                    let subItem = NSMenuItem(title: app.name, action: #selector(launchDockMenuApp(_:)), keyEquivalent: "")
+                    subItem.target = self
+                    subItem.representedObject = app.url
+                    let icon = NSWorkspace.shared.icon(forFile: app.url.path)
+                    icon.size = iconSize
+                    subItem.image = icon
+                    submenu.addItem(subItem)
+                }
+                folderMenuItem.submenu = submenu
+                menu.addItem(folderMenuItem)
+            }
+        }
+
+        return menu
+    }
+
+    @objc private func launchDockMenuApp(_ sender: NSMenuItem) {
+        guard let url = sender.representedObject as? URL else { return }
+        let config = NSWorkspace.OpenConfiguration()
+        NSWorkspace.shared.openApplication(at: url, configuration: config)
     }
     
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

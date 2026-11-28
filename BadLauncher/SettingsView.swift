@@ -6439,6 +6439,11 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                 searchBarStyleOption(.classicLaunchpad, systemImage: "magnifyingglass")
                 searchBarStyleOption(.launchOS, systemImage: "ellipsis.circle")
             }
+
+            Label("Custom search bars only apply in Fullscreen Mode and will not work in Windowed Mode.", systemImage: "exclamationmark.triangle.fill")
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)

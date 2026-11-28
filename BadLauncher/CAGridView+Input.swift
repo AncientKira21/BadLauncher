@@ -278,6 +278,14 @@ extension CAGridView {
             return
         }
 
+        // Finder-style Control+Drag marquee selection (and Control+Click toggle)
+        if event.modifierFlags.contains(.control),
+           allowsBatchSelectionMode,
+           !isLayoutLocked {
+            beginMarqueeSelection(at: location)
+            return
+        }
+
         if let (item, index) = itemAt(location) {
             // print("🖱️ [CAGrid] Hit item: \(item.name) at index \(index)")
             // Reopening a folder immediately after dismissal may be classified
@@ -311,6 +319,11 @@ extension CAGridView {
     override func mouseDragged(with event: NSEvent) {
         if externalAppDragSessionActive { return }
         let location = convert(event.locationInWindow, from: nil)
+
+        if isMarqueeSelecting {
+            updateMarqueeSelection(at: location)
+            return
+        }
 
         // 页面拖拽模式
         if isPageDragging {
@@ -373,6 +386,11 @@ extension CAGridView {
         if externalAppDragSessionActive { return }
         let location = convert(event.locationInWindow, from: nil)
 
+        if isMarqueeSelecting {
+            endMarqueeSelection(at: location)
+            return
+        }
+
         // 取消长按计时器
         longPressTimer?.invalidate()
         longPressTimer = nil
@@ -393,9 +411,13 @@ extension CAGridView {
                 targetPage = max(currentPage - 1, 0)
             }
 
-            // 如果没有实际拖动（只是点击），则关闭窗口
+            // 如果没有实际拖动（只是点击），则清除多选或关闭窗口
             if abs(totalDrag) < 5 {
-                onEmptyAreaClicked?()
+                if isBatchSelectionMode {
+                    disableBatchSelectionMode()
+                } else {
+                    onEmptyAreaClicked?()
+                }
                 return
             }
 
@@ -721,9 +743,28 @@ extension CAGridView {
 
         if isBatchDragging {
             if let hoverIndex = gridPositionAt(point), hoverIndex != draggingIndex {
+                if items.indices.contains(hoverIndex),
+                   isPointInFolderDropZone(point, targetIndex: hoverIndex) {
+                    let canMerge: Bool
+                    switch items[hoverIndex] {
+                    case .folder:
+                        canMerge = true
+                    case .app(let targetApp):
+                        canMerge = !batchSelectedAppPathSet.contains(targetApp.url.path)
+                    case .missingApp, .empty:
+                        canMerge = false
+                    }
+                    if canMerge {
+                        batchMergeTargetIndex = hoverIndex
+                        highlightDropTarget(at: hoverIndex)
+                        return
+                    }
+                }
+                batchMergeTargetIndex = nil
                 clearDropTargetHighlight()
                 updateIconPositionsForDrag(hoverIndex: hoverIndex)
             } else {
+                batchMergeTargetIndex = nil
                 clearDropTargetHighlight()
                 updateIconPositionsForDrag(hoverIndex: nil)
             }
@@ -1445,7 +1486,21 @@ extension CAGridView {
         var landingPageOffset: CGFloat?
 
         if isBatchDragging {
-            if let insertIndex = savedHoverIndex ?? targetPosition {
+            let mergeTarget = batchMergeTargetIndex
+            batchMergeTargetIndex = nil
+            if let mergeIdx = mergeTarget, items.indices.contains(mergeIdx) {
+                switch items[mergeIdx] {
+                case .app(let targetApp) where !batchSelectedAppPathSet.contains(targetApp.url.path):
+                    onCreateFolderWithBatch?(batchDraggingAppPathsOrdered, targetApp, mergeIdx)
+                    didMerge = true
+                case .folder(let targetFolder):
+                    onAddBatchToFolder?(batchDraggingAppPathsOrdered, targetFolder)
+                    didMerge = true
+                default:
+                    break
+                }
+            }
+            if !didMerge, let insertIndex = savedHoverIndex ?? targetPosition {
                 let clampedIndex = max(0, min(insertIndex, items.count))
                 let singleDragNoop = batchDraggingAppPathsOrdered.count == 1 && clampedIndex == dragIndex
                 if !singleDragNoop {
@@ -1668,6 +1723,96 @@ extension CAGridView {
         guard cellLocalY >= itemStartY && cellLocalY <= itemEndY else { return nil }
 
         return (items[globalIndex], globalIndex)
+    }
+
+    // MARK: - Finder-Style Control+Drag Marquee Selection
+
+    func beginMarqueeSelection(at point: CGPoint) {
+        isMarqueeSelecting = true
+        marqueeStartPoint = point
+        marqueeCurrentPoint = point
+        marqueeBaseSelectionOrdered = batchSelectedAppPathsOrdered
+        marqueeBaseSelectionSet = batchSelectedAppPathSet
+
+        if !isBatchSelectionMode {
+            enableBatchSelectionMode()
+        }
+
+        marqueeLayer?.removeFromSuperlayer()
+        let shape = CAShapeLayer()
+        shape.fillColor = NSColor.white.withAlphaComponent(0.14).cgColor
+        shape.strokeColor = NSColor.white.withAlphaComponent(0.55).cgColor
+        shape.lineWidth = 1.0
+        shape.zPosition = 999
+        shape.path = CGPath(roundedRect: CGRect(origin: point, size: .zero), cornerWidth: 6, cornerHeight: 6, transform: nil)
+        layer?.addSublayer(shape)
+        marqueeLayer = shape
+    }
+
+    func updateMarqueeSelection(at point: CGPoint) {
+        marqueeCurrentPoint = point
+        let rect = CGRect(
+            x: min(marqueeStartPoint.x, point.x),
+            y: min(marqueeStartPoint.y, point.y),
+            width: abs(point.x - marqueeStartPoint.x),
+            height: abs(point.y - marqueeStartPoint.y)
+        )
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        marqueeLayer?.path = CGPath(roundedRect: rect, cornerWidth: 6, cornerHeight: 6, transform: nil)
+        CATransaction.commit()
+
+        guard let rootLayer = layer,
+              currentPage >= 0,
+              currentPage < iconLayers.count else { return }
+
+        let pageIcons = iconLayers[currentPage]
+        let pageStart = currentPage * itemsPerPage
+
+        var nextOrdered = marqueeBaseSelectionOrdered
+        var nextSet = marqueeBaseSelectionSet
+
+        for (localIndex, iconLayer) in pageIcons.enumerated() {
+            let globalIndex = pageStart + localIndex
+            guard items.indices.contains(globalIndex),
+                  case .app(let app) = items[globalIndex],
+                  let parentLayer = iconLayer.superlayer else { continue }
+            let iconRectInView = rootLayer.convert(iconLayer.frame, from: parentLayer)
+            if rect.intersects(iconRectInView) {
+                let path = app.url.path
+                if !nextSet.contains(path) {
+                    nextSet.insert(path)
+                    nextOrdered.append(path)
+                }
+            }
+        }
+
+        if nextOrdered != batchSelectedAppPathsOrdered {
+            batchSelectedAppPathsOrdered = nextOrdered
+            batchSelectedAppPathSet = nextSet
+            refreshBatchSelectionUI()
+        }
+    }
+
+    func endMarqueeSelection(at point: CGPoint) {
+        let distance = hypot(point.x - marqueeStartPoint.x, point.y - marqueeStartPoint.y)
+        marqueeLayer?.removeFromSuperlayer()
+        marqueeLayer = nil
+        isMarqueeSelecting = false
+
+        if distance < 5 {
+            if let (item, _) = itemAt(point), case .app(let app) = item {
+                toggleBatchSelection(forAppPath: app.url.path)
+            }
+        }
+
+        marqueeBaseSelectionOrdered.removeAll()
+        marqueeBaseSelectionSet.removeAll()
+
+        if batchSelectedAppPathsOrdered.isEmpty {
+            disableBatchSelectionMode()
+        }
     }
 
 }

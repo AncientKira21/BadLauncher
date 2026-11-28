@@ -316,6 +316,8 @@ final class CAGridView: NSView, CALayerDelegate, NSDraggingSource {
     var onMoveToFolder: ((AppInfo, FolderInfo) -> Void)?    // 移动到已有文件夹
     var onReorderItems: ((Int, Int) -> Void)?               // 重新排序 (fromIndex, toIndex)
     var onReorderAppBatch: (([String], Int) -> Void)?       // 批量重排（按路径顺序）
+    var onCreateFolderWithBatch: (([String], AppInfo, Int) -> Void)? // 批量拖到应用上创建文件夹
+    var onAddBatchToFolder: (([String], FolderInfo) -> Void)?        // 批量拖到文件夹中添加
     var onRequestNewPage: (() -> Void)?                     // 请求创建新页面
     var onDeleteBadgeClicked: ((AppInfo) -> Void)?
     var isJiggling: Bool = false {
@@ -355,6 +357,15 @@ final class CAGridView: NSView, CALayerDelegate, NSDraggingSource {
     var batchSelectedAppPathSet: Set<String> = []
     var batchDraggingAppPathsOrdered: [String] = []
     var batchHiddenCompanionIndices: [Int] = []
+    var batchMergeTargetIndex: Int? = nil
+
+    // Finder-style Control+Drag marquee selection
+    var isMarqueeSelecting = false
+    var marqueeStartPoint: CGPoint = .zero
+    var marqueeCurrentPoint: CGPoint = .zero
+    var marqueeBaseSelectionOrdered: [String] = []
+    var marqueeBaseSelectionSet: Set<String> = []
+    var marqueeLayer: CAShapeLayer?
 
     // 拖拽状态
     var isDraggingItem = false

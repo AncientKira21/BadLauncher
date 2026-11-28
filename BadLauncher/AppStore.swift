@@ -4880,6 +4880,41 @@ final class AppStore: ObservableObject {
         saveAllOrder()
         return folder
     }
+
+    func createFolderWithAppBatch(appPathsOrdered: [String], targetApp: AppInfo, insertAt insertIndex: Int?) {
+        var collected: [AppInfo] = [targetApp]
+        var seenPaths: Set<String> = [targetApp.url.path]
+        let appsByPath: [String: AppInfo] = Dictionary(
+            items.compactMap { item -> (String, AppInfo)? in
+                guard case .app(let app) = item else { return nil }
+                return (app.url.path, app)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for path in appPathsOrdered where !seenPaths.contains(path) {
+            if let app = appsByPath[path] {
+                collected.append(app)
+                seenPaths.insert(path)
+            }
+        }
+        guard collected.count >= 2 else { return }
+        _ = createFolder(with: collected, name: "Untitled", insertAt: insertIndex)
+    }
+
+    func addAppBatchToFolder(appPathsOrdered: [String], folder: FolderInfo) {
+        let appsByPath: [String: AppInfo] = Dictionary(
+            items.compactMap { item -> (String, AppInfo)? in
+                guard case .app(let app) = item else { return nil }
+                return (app.url.path, app)
+            },
+            uniquingKeysWith: { first, _ in first }
+        )
+        for path in appPathsOrdered {
+            guard let app = appsByPath[path],
+                  let currentFolder = folders.first(where: { $0.id == folder.id }) else { continue }
+            addAppToFolder(app, folder: currentFolder)
+        }
+    }
     
     func addAppToFolder(_ app: AppInfo, folder: FolderInfo) {
         guard let folderIndex = folders.firstIndex(of: folder) else { return }

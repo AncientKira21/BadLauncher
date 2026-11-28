@@ -164,6 +164,18 @@ struct CAGridViewRepresentable: NSViewRepresentable {
             }
         }
 
+        view.onCreateFolderWithBatch = { appPathsOrdered, targetApp, insertIndex in
+            DispatchQueue.main.async {
+                appStore.createFolderWithAppBatch(appPathsOrdered: appPathsOrdered, targetApp: targetApp, insertAt: insertIndex)
+            }
+        }
+
+        view.onAddBatchToFolder = { appPathsOrdered, folder in
+            DispatchQueue.main.async {
+                appStore.addAppBatchToFolder(appPathsOrdered: appPathsOrdered, folder: folder)
+            }
+        }
+
         // 请求创建新页面（拖拽到右边缘时）
         view.onRequestNewPage = {
             DispatchQueue.main.async {
