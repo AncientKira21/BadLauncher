@@ -813,7 +813,7 @@ struct LaunchpadView: View {
                                     .frame(width: 24, height: 24)
                             }
                             .buttonStyle(.plain)
-                            .help("Ask On-Device AI")
+                            .help("Ask Apple Intelligence")
                         }
 
                         if !appStore.searchText.isEmpty {
@@ -912,7 +912,7 @@ struct LaunchpadView: View {
                                         .frame(width: 18, height: 18)
                                 }
                                 .buttonStyle(.plain)
-                                .help("Ask On-Device AI")
+                                .help("Ask Apple Intelligence")
                             }
 
                             if !appStore.searchText.isEmpty {
@@ -988,7 +988,7 @@ struct LaunchpadView: View {
                                     .frame(width: 18, height: 18)
                             }
                             .buttonStyle(.plain)
-                            .help("Ask On-Device AI")
+                            .help("Ask Apple Intelligence")
                         }
 
                         if !appStore.searchText.isEmpty {

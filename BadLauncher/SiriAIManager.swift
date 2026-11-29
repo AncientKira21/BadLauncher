@@ -65,7 +65,7 @@ final class SiriAIManager: ObservableObject {
         case .unavailable(.deviceNotEligible):
             return "Apple Intelligence is not supported on this Mac."
         case .unavailable(.appleIntelligenceNotEnabled):
-            return "Enable Apple Intelligence in System Settings to use On-Device AI."
+            return "Enable Apple Intelligence in System Settings to use this feature."
         case .unavailable(.modelNotReady):
             return "Apple Intelligence model is not installed yet or is still downloading."
         case .unavailable:
@@ -156,7 +156,7 @@ final class SiriAIManager: ObservableObject {
                     if Task.isCancelled { return }
                     self.updateMessage(
                         id: assistantMessageID,
-                        text: "On-Device AI ran into an issue: \(error.localizedDescription)",
+                        text: "Apple Intelligence ran into an issue: \(error.localizedDescription)",
                         actionBadge: nil
                     )
                     return
