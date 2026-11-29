@@ -6398,6 +6398,24 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                 }
                 .buttonStyle(.bordered)
             }
+
+            Divider()
+
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Restore Missing Apps")
+                        .font(.headline)
+                    Text("Finds installed, non-hidden apps that are missing from your Launchpad grid and puts them back.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer()
+                Button("Restore") {
+                    appStore.promptRestoreMissingApps()
+                }
+                .buttonStyle(.bordered)
+            }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)

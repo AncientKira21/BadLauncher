@@ -7772,6 +7772,89 @@ final class AppStore: ObservableObject {
         triggerGridRefresh()
     }
 
+    @discardableResult
+    func restoreMissingAppsFromGrid() -> [AppInfo] {
+        // Also scan filesystem sources so newly installed or orphaned apps are included
+        let fm = FileManager.default
+        var candidateAppsByPath: [String: AppInfo] = [:]
+        for app in apps {
+            let path = app.url.standardizedFileURL.path
+            if fm.fileExists(atPath: path) {
+                candidateAppsByPath[path] = app
+            }
+        }
+        // Check all currently placed app paths (top-level items + inside folders)
+        var placedPaths: Set<String> = []
+        for item in items {
+            switch item {
+            case .app(let app):
+                placedPaths.insert(app.url.standardizedFileURL.path)
+            case .folder(let folder):
+                for app in folder.apps {
+                    placedPaths.insert(app.url.standardizedFileURL.path)
+                }
+            case .empty, .missingApp:
+                break
+            }
+        }
+        for folder in folders {
+            for app in folder.apps {
+                placedPaths.insert(app.url.standardizedFileURL.path)
+            }
+        }
+
+        let hiddenNormalized = Set(hiddenAppPaths.map { URL(fileURLWithPath: $0).standardizedFileURL.path })
+        let missingApps = candidateAppsByPath.values
+            .filter { app in
+                let path = app.url.standardizedFileURL.path
+                return !placedPaths.contains(path) && !hiddenNormalized.contains(path)
+            }
+            .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+
+        guard !missingApps.isEmpty else { return [] }
+
+        for app in missingApps {
+            if let emptyIdx = items.firstIndex(where: { if case .empty = $0 { return true }; return false }) {
+                items[emptyIdx] = .app(app)
+            } else {
+                items.append(.app(app))
+            }
+        }
+        compactItemsWithinPages()
+        saveAllOrder()
+        triggerGridRefresh()
+        return missingApps
+    }
+
+    func promptRestoreMissingApps() {
+        let keepOnLaunchpad = keepLaunchpadVisibleDuringPrompts
+        if keepOnLaunchpad {
+            isPresentingUninstallPrompt = true
+        }
+        defer {
+            if keepOnLaunchpad {
+                isPresentingUninstallPrompt = false
+            }
+        }
+
+        let restored = restoreMissingAppsFromGrid()
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        if restored.isEmpty {
+            alert.messageText = "No Missing Apps Found"
+            alert.informativeText = "All installed, non-hidden apps are already on your Launchpad."
+        } else {
+            let names = restored.map(\.name).joined(separator: ", ")
+            alert.messageText = "Restored \(restored.count) Missing \(restored.count == 1 ? "App" : "Apps")"
+            alert.informativeText = "Added back to your Launchpad: \(names)"
+        }
+        alert.addButton(withTitle: "OK")
+        _ = AppDelegate.withModalDialog {
+            NSApp.activate(ignoringOtherApps: true)
+            return alert.runModal()
+        }
+    }
+
     func applyGridSortMode(_ mode: GridSortMode) {
         guard mode != .custom else { return }
         let nonEmpty = items.filter { item in
