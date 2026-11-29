@@ -1682,15 +1682,12 @@ extension CAFolderGridView {
                   icon.bounds.width > 0 else { continue }
             let id = ObjectIdentifier(icon)
             let destination = convert(icon.convert(icon.bounds, to: root), to: stage)
-            let tile = source.tileInWindow(for: apps[index].url.path).map { stage.convert($0, from: nil) }
-            // Items beyond the nine preview tiles unfold from inside the same
-            // folder, distributed by their final position instead of fading in place.
             let compactSize = CGSize(width: destination.width * compactScale,
                                      height: destination.height * compactScale)
             let compact = CGRect(x: folderRect.midX + (destination.midX - gridRect.midX) * compactScale - compactSize.width / 2,
                                  y: folderRect.midY + (destination.midY - gridRect.midY) * compactScale - compactSize.height / 2,
                                  width: compactSize.width, height: compactSize.height)
-            let origin = tile ?? compact
+            let origin = compact
             let initial = visuals[id]?.frame ?? (opening ? origin : destination)
             let final = opening ? destination : origin
             let proxy = CALayer()
@@ -1714,8 +1711,8 @@ extension CAFolderGridView {
             add("transform", final: NSValue(caTransform3D: toScale)) { t in
                 NSValue(caTransform3D: FolderPresentationMotion.transform(from: fromScale, to: toScale, fraction: t))
             }
-            let initialOpacity = visuals[id]?.opacity ?? (opening && tile == nil ? Float(0) : 1)
-            let finalOpacity: Float = opening || tile != nil ? 1 : 0
+            let initialOpacity = visuals[id]?.opacity ?? (opening ? Float(0) : 1)
+            let finalOpacity: Float = opening ? 1 : 0
             add("opacity", final: finalOpacity) { t in
                 min(1, max(0, initialOpacity + (finalOpacity - initialOpacity) * Float(t)))
             }
