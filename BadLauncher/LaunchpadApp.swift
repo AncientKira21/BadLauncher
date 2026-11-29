@@ -1612,7 +1612,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
 
     func updateSystemUIVisibility() {
         let isFolderOpen = appStore.openFolder != nil
-        let shouldSlideHideDock = (appStore.hideDock || isFolderOpen) && windowIsVisible
+        let shouldSlideHideDock = (appStore.hideDock || (isFolderOpen && appStore.isFullscreenMode)) && windowIsVisible
         let shouldHideMenuBar = appStore.hideMenuBar && appStore.isFullscreenMode && windowIsVisible && activeModalDialogCount == 0
         var options: NSApplication.PresentationOptions = []
         if shouldSlideHideDock {
