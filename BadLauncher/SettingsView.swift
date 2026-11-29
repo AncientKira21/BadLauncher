@@ -6194,15 +6194,15 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     }
 
     private var selectedBackgroundStyle: AppStore.BackgroundStyle {
-        appStore.launchpadBackgroundStyle == .unfiltered && !appStore.backgroundImageEnabled
-            ? .glass : appStore.launchpadBackgroundStyle
+        appStore.effectiveBackgroundStyle == .unfiltered && !appStore.backgroundImageEnabled
+            ? .glass : appStore.effectiveBackgroundStyle
     }
 
     private func backgroundStyleOption(_ style: AppStore.BackgroundStyle, systemImage: String) -> some View {
         let selected = selectedBackgroundStyle == style
 
         return Button {
-            appStore.launchpadBackgroundStyle = style
+            appStore.effectiveBackgroundStyle = style
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: systemImage)

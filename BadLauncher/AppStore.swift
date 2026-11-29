@@ -842,6 +842,30 @@ final class AppStore: ObservableObject {
         }
     }
 
+    @Published var windowedBackgroundStyle: BackgroundStyle = {
+        if let raw = UserDefaults.standard.string(forKey: "windowedBackgroundStyle"),
+           let style = BackgroundStyle(rawValue: raw) {
+            return style
+        }
+        return .glass
+    }() {
+        didSet {
+            guard windowedBackgroundStyle != oldValue else { return }
+            UserDefaults.standard.set(windowedBackgroundStyle.rawValue, forKey: "windowedBackgroundStyle")
+        }
+    }
+
+    var effectiveBackgroundStyle: BackgroundStyle {
+        get { isFullscreenMode ? launchpadBackgroundStyle : windowedBackgroundStyle }
+        set {
+            if isFullscreenMode {
+                launchpadBackgroundStyle = newValue
+            } else {
+                windowedBackgroundStyle = newValue
+            }
+        }
+    }
+
     @Published var backgroundImageEnabled: Bool = {
         UserDefaults.standard.object(forKey: AppStore.backgroundImageEnabledKey) as? Bool ?? true
     }() {

@@ -622,7 +622,10 @@ struct LaunchpadView: View {
         .padding(appStore.isFullscreenMode ? 16 : 0)
         .background {
             if !appStore.isFullscreenMode {
-                WindowedGlassBackdrop(cornerRadius: cornerRadius)
+                WindowedGlassBackdrop(
+                    style: appStore.windowedBackgroundStyle,
+                    cornerRadius: cornerRadius
+                )
             }
         }
         .launchpadBackgroundStyle(
@@ -4625,25 +4628,65 @@ extension LaunchpadView {
 }
 
 private struct WindowedGlassBackdrop: NSViewRepresentable {
+    let style: AppStore.BackgroundStyle
     let cornerRadius: CGFloat
 
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.blendingMode = .behindWindow
-        view.state = .active
-        view.material = .popover
-        view.wantsLayer = true
-        view.layer?.cornerRadius = cornerRadius
-        view.layer?.cornerCurve = .continuous
-        view.layer?.masksToBounds = true
-        return view
+    func makeNSView(context: Context) -> NSView {
+        let container = NSView()
+        container.wantsLayer = true
+        container.layer?.cornerRadius = cornerRadius
+        container.layer?.cornerCurve = .continuous
+        container.layer?.masksToBounds = true
+        rebuildContent(in: container)
+        return container
     }
 
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.blendingMode = .behindWindow
-        nsView.state = .active
-        nsView.material = .popover
+    func updateNSView(_ nsView: NSView, context: Context) {
         nsView.layer?.cornerRadius = cornerRadius
         nsView.layer?.cornerCurve = .continuous
+        let currentTag = nsView.subviews.first?.identifier?.rawValue
+        let targetTag = style.rawValue
+        if currentTag != targetTag {
+            rebuildContent(in: nsView)
+        } else if let glass = nsView.subviews.first as? NSGlassEffectView {
+            glass.cornerRadius = cornerRadius
+        } else if let vev = nsView.subviews.first as? NSVisualEffectView {
+            vev.layer?.cornerRadius = cornerRadius
+        }
+    }
+
+    private func rebuildContent(in container: NSView) {
+        container.subviews.forEach { $0.removeFromSuperview() }
+        let child: NSView
+        switch style {
+        case .glass:
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = cornerRadius
+            child = glass
+        case .blur:
+            let vev = NSVisualEffectView()
+            vev.blendingMode = .behindWindow
+            vev.state = .active
+            vev.material = .popover
+            vev.wantsLayer = true
+            vev.layer?.cornerRadius = cornerRadius
+            vev.layer?.cornerCurve = .continuous
+            vev.layer?.masksToBounds = true
+            child = vev
+        case .unfiltered:
+            let clear = NSView()
+            clear.wantsLayer = true
+            clear.layer?.backgroundColor = NSColor.clear.cgColor
+            child = clear
+        }
+        child.identifier = NSUserInterfaceItemIdentifier(style.rawValue)
+        child.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(child)
+        NSLayoutConstraint.activate([
+            child.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            child.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            child.topAnchor.constraint(equalTo: container.topAnchor),
+            child.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+        ])
     }
 }
