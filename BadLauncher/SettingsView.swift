@@ -5898,6 +5898,26 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                 }
                 .help(appStore.localized(.windowShadowHint))
 
+                HStack {
+                    Text("Allow Dragging Window")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Toggle("Allow Dragging Window", isOn: $appStore.windowedAllowDrag)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+                .help("Drag the window by pressing and holding the top search bar.")
+
+                HStack {
+                    Text("Allow Resizing Window")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Toggle("Allow Resizing Window", isOn: $appStore.windowedAllowResize)
+                        .labelsHidden()
+                        .toggleStyle(.switch)
+                }
+                .help("Allow resizing the Windowed Mode window from its edges.")
+
                 HStack(spacing: 10) {
                     Text("Window Position & Size")
                         .fixedSize(horizontal: false, vertical: true)

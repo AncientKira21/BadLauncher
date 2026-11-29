@@ -1575,18 +1575,22 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         guard let screen = NSScreen.main else { return }
         let rect = calculateContentRect(for: screen)
         
-        let borderlessWindow = BorderlessWindow(contentRect: rect, styleMask: [.borderless, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
+        let initialMask: NSWindow.StyleMask = (!appStore.isFullscreenMode && appStore.windowedAllowResize)
+            ? [.borderless, .fullSizeContentView, .resizable]
+            : [.borderless, .fullSizeContentView]
+        let borderlessWindow = BorderlessWindow(contentRect: rect, styleMask: initialMask, backing: .buffered, defer: false)
         borderlessWindow.shouldAllowTopBarDrag = { [weak self] in
             guard let self else { return false }
             return !self.appStore.isFullscreenMode
+                && self.appStore.windowedAllowDrag
                 && self.appStore.openFolder == nil
                 && !self.appStore.isSetting
                 && !self.appStore.shouldShowOnboarding
         }
         window = borderlessWindow
         window?.delegate = self
-        window?.isMovable = !appStore.isFullscreenMode
-        window?.isMovableByWindowBackground = !appStore.isFullscreenMode
+        window?.isMovable = !appStore.isFullscreenMode && appStore.windowedAllowDrag
+        window?.isMovableByWindowBackground = false
         window?.level = .floating
         window?.collectionBehavior = [.transient, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle]
         window?.isOpaque = false
@@ -1621,6 +1625,20 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
                 let effective = isFullscreen ? fullPref : winPref
                 DispatchQueue.main.async {
                     self?.applyAppearancePreference(effective)
+                }
+            }
+            .store(in: &cancellables)
+
+        Publishers.CombineLatest3(appStore.$isFullscreenMode, appStore.$windowedAllowDrag, appStore.$windowedAllowResize)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] isFullscreen, allowDrag, allowResize in
+                guard let self, let window = self.window else { return }
+                window.isMovable = !isFullscreen && allowDrag
+                window.isMovableByWindowBackground = false
+                if !isFullscreen && allowResize {
+                    window.styleMask.insert(.resizable)
+                } else {
+                    window.styleMask.remove(.resizable)
                 }
             }
             .store(in: &cancellables)
@@ -1822,11 +1840,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         guard let window = window else { return }
         let screen = getCurrentActiveScreen() ?? NSScreen.main!
         updateMinimumWindowSize(window, for: screen)
-        window.isMovable = !isFullscreen
-        window.isMovableByWindowBackground = !isFullscreen
-        if isFullscreen {
+        window.isMovable = !isFullscreen && appStore.windowedAllowDrag
+        window.isMovableByWindowBackground = false
+        if isFullscreen || !appStore.windowedAllowResize {
             window.styleMask.remove(.resizable)
-            window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+            if isFullscreen {
+                window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+            }
         } else {
             window.styleMask.insert(.resizable)
         }

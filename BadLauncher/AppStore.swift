@@ -1303,6 +1303,32 @@ final class AppStore: ObservableObject {
 
     static let enableSiriAIKey = "enableSiriAI"
     static let windowedCustomFrameKey = "windowedCustomFrame"
+    static let windowedAllowDragKey = "windowedAllowDrag"
+    static let windowedAllowResizeKey = "windowedAllowResize"
+
+    @Published var windowedAllowDrag: Bool = {
+        UserDefaults.standard.bool(forKey: AppStore.windowedAllowDragKey)
+    }() {
+        didSet {
+            guard windowedAllowDrag != oldValue else { return }
+            UserDefaults.standard.set(windowedAllowDrag, forKey: Self.windowedAllowDragKey)
+            if !windowedAllowDrag {
+                AppDelegate.shared?.centerWindowedWindow()
+            }
+        }
+    }
+
+    @Published var windowedAllowResize: Bool = {
+        UserDefaults.standard.bool(forKey: AppStore.windowedAllowResizeKey)
+    }() {
+        didSet {
+            guard windowedAllowResize != oldValue else { return }
+            UserDefaults.standard.set(windowedAllowResize, forKey: Self.windowedAllowResizeKey)
+            if !windowedAllowResize {
+                AppDelegate.shared?.resetWindowedWindowSize()
+            }
+        }
+    }
 
     lazy var siriAI: SiriAIManager = SiriAIManager(appStore: self)
 
@@ -5443,6 +5469,8 @@ final class AppStore: ObservableObject {
             "windowedAppearancePreference",
             Self.enableSiriAIKey,
             Self.windowedCustomFrameKey,
+            Self.windowedAllowDragKey,
+            Self.windowedAllowResizeKey,
             Self.returnToMainPageDelayKey,
             Self.gridSortModeKey,
             Self.wallpaperBlurIntensityKey,
