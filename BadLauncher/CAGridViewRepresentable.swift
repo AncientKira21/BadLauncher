@@ -42,8 +42,12 @@ struct CAGridViewRepresentable: NSViewRepresentable {
         view.rowSpacing = rowSpacing
         view.contentInsets = contentInsets
         view.pageSpacing = pageSpacing
-        view.labelFontSize = CGFloat(appStore.iconLabelFontSize)
-        view.labelFontWeight = nsFontWeight(for: appStore.iconLabelFontWeight)
+        view.labelFontSize = appStore.isFullscreenMode
+            ? CGFloat(appStore.iconLabelFontSize)
+            : min(CGFloat(appStore.iconLabelFontSize), 11.5)
+        view.labelFontWeight = appStore.isFullscreenMode
+            ? nsFontWeight(for: appStore.iconLabelFontWeight)
+            : .regular
         view.showLabels = appStore.showLabels
         view.isLayoutLocked = appStore.isLayoutLocked
         view.folderDropZoneScale = CGFloat(appStore.folderDropZoneScale)
@@ -211,8 +215,8 @@ struct CAGridViewRepresentable: NSViewRepresentable {
                             nsView.contentInsets.bottom != contentInsets.bottom ||
                             nsView.contentInsets.right != contentInsets.right ||
                             nsView.pageSpacing != pageSpacing ||
-                            nsView.labelFontSize != CGFloat(appStore.iconLabelFontSize) ||
-                            nsView.labelFontWeight != nsFontWeight(for: appStore.iconLabelFontWeight) ||
+                            nsView.labelFontSize != (appStore.isFullscreenMode ? CGFloat(appStore.iconLabelFontSize) : min(CGFloat(appStore.iconLabelFontSize), 11.5)) ||
+                            nsView.labelFontWeight != (appStore.isFullscreenMode ? nsFontWeight(for: appStore.iconLabelFontWeight) : .regular) ||
                             nsView.showLabels != appStore.showLabels ||
                             nsView.isLayoutLocked != appStore.isLayoutLocked ||
                             nsView.folderDropZoneScale != CGFloat(appStore.folderDropZoneScale) ||
@@ -226,8 +230,12 @@ struct CAGridViewRepresentable: NSViewRepresentable {
             nsView.rowSpacing = rowSpacing
             nsView.contentInsets = contentInsets
             nsView.pageSpacing = pageSpacing
-            nsView.labelFontSize = CGFloat(appStore.iconLabelFontSize)
-            nsView.labelFontWeight = nsFontWeight(for: appStore.iconLabelFontWeight)
+            nsView.labelFontSize = appStore.isFullscreenMode
+                ? CGFloat(appStore.iconLabelFontSize)
+                : min(CGFloat(appStore.iconLabelFontSize), 11.5)
+            nsView.labelFontWeight = appStore.isFullscreenMode
+                ? nsFontWeight(for: appStore.iconLabelFontWeight)
+                : .regular
             nsView.showLabels = appStore.showLabels
             nsView.isLayoutLocked = appStore.isLayoutLocked
             nsView.folderDropZoneScale = CGFloat(appStore.folderDropZoneScale)

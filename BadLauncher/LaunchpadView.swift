@@ -1315,8 +1315,8 @@ struct LaunchpadView: View {
         if appStore.useCAGridRenderer {
             let caInsets = config.isFullscreen
                 ? NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
-                : NSEdgeInsets(top: 10, left: 26, bottom: 8, right: 26)
-            let effectiveCAIconSize = config.isFullscreen ? iconSize : min(iconSize * 0.80, 64)
+                : NSEdgeInsets(top: 2, left: 18, bottom: 4, right: 18)
+            let effectiveCAIconSize = config.isFullscreen ? iconSize : min(iconSize * 0.96, 76)
             let caItems: [LaunchpadItem] = filteredItems
             let externalDragSourceIndex: Int? = draggingItem.flatMap { filteredItems.firstIndex(of: $0) }
             let externalDragHoverIndex: Int? = draggingItem != nil ? pendingDropIndex : nil
