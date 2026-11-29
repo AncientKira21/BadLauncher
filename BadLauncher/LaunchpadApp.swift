@@ -1642,6 +1642,23 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
                 }
             }
             .store(in: &cancellables)
+
+        appStore.$isSetting
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] isSetting in
+                guard let self, !isSetting, !self.appStore.isFullscreenMode, let window = self.window else { return }
+                // Re-apply the authoritative windowed frame right after the Settings sheet finishes dismissing
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                    guard let self, !self.appStore.isSetting, !self.appStore.isFullscreenMode else { return }
+                    let screen = window.screen ?? self.getCurrentActiveScreen() ?? NSScreen.main!
+                    let target = self.calculateContentRect(for: screen)
+                    self.isSnappingWindowCenter = true
+                    window.setFrame(target, display: true, animate: false)
+                    self.isSnappingWindowCenter = false
+                }
+            }
+            .store(in: &cancellables)
     }
 
     
@@ -1902,15 +1919,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         guard let window else { return }
         let screen = window.screen ?? getCurrentActiveScreen() ?? NSScreen.main!
         let visible = screen.visibleFrame
-        var frame = appStore.isFullscreenMode ? calculateContentRect(for: screen) : window.frame
-        frame.origin = NSPoint(
-            x: round(visible.midX - frame.width / 2),
-            y: round(visible.midY - frame.height / 2)
+        let currentSize = appStore.isFullscreenMode ? calculateContentRect(for: screen).size : window.frame.size
+        let target = NSRect(
+            x: round(visible.midX - currentSize.width / 2),
+            y: round(visible.midY - currentSize.height / 2),
+            width: currentSize.width,
+            height: currentSize.height
         )
-        customWindowedFrame = frame
+        customWindowedFrame = target
         if !appStore.isFullscreenMode {
             isSnappingWindowCenter = true
-            window.setFrame(frame, display: true, animate: true)
+            window.setFrame(target, display: true, animate: false)
             isSnappingWindowCenter = false
             NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
         }
@@ -1927,15 +1946,16 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         )
         var target = defaultRect
         if !appStore.isFullscreenMode {
-            // Preserve current center point while resetting to default size (clamped to screen)
-            let current = window.frame
-            let vis = screen.visibleFrame
-            let x = max(vis.minX, min(round(current.midX - defaultRect.width / 2), vis.maxX - defaultRect.width))
-            let y = max(vis.minY, min(round(current.midY - defaultRect.height / 2), vis.maxY - defaultRect.height))
-            target = NSRect(x: x, y: y, width: defaultRect.width, height: defaultRect.height)
+            if appStore.windowedAllowDrag {
+                let current = window.frame
+                let vis = screen.visibleFrame
+                let x = max(vis.minX, min(round(current.midX - defaultRect.width / 2), vis.maxX - defaultRect.width))
+                let y = max(vis.minY, min(round(current.midY - defaultRect.height / 2), vis.maxY - defaultRect.height))
+                target = NSRect(x: x, y: y, width: defaultRect.width, height: defaultRect.height)
+            }
             customWindowedFrame = target
             isSnappingWindowCenter = true
-            window.setFrame(target, display: true, animate: true)
+            window.setFrame(target, display: true, animate: false)
             isSnappingWindowCenter = false
         } else {
             customWindowedFrame = nil
@@ -2179,6 +2199,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         guard let window = notification.object as? NSWindow,
               window == self.window,
               !appStore.isFullscreenMode,
+              appStore.windowedAllowResize,
+              !appStore.isSetting,
+              !isSnappingWindowCenter,
               windowIsVisible else { return }
         customWindowedFrame = window.frame
     }
@@ -2187,6 +2210,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         guard let window = notification.object as? NSWindow,
               window == self.window,
               !appStore.isFullscreenMode,
+              appStore.windowedAllowDrag,
+              !appStore.isSetting,
               windowIsVisible,
               !isSnappingWindowCenter,
               let screen = window.screen ?? getCurrentActiveScreen() ?? NSScreen.main else { return }
