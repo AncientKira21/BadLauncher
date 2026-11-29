@@ -42,14 +42,25 @@ final class CAFolderBackdropView: NSView {
     func setFolderDepth(_ recessed: Bool, duration: TimeInterval, pivotInWindow: CGPoint? = nil, motion: FolderPresentationMotion? = nil) {
         guard let layer else { return }
         if let pivotInWindow { depthPivotInWindow = pivotInWindow }
+        let initial = (layer.presentation() ?? layer).sublayerTransform
         let initialOpacity = (layer.presentation() ?? layer).opacity
+        let scale: CGFloat = recessed ? 0.94 : 1
         let targetOpacity: Float = recessed ? 0.0 : 1.0
+        let pivot = depthPivotInWindow.map { convert($0, from: nil) } ?? CGPoint(x: bounds.midX, y: bounds.midY)
+        let anchor = CGPoint(x: bounds.minX + bounds.width * layer.anchorPoint.x,
+                             y: bounds.minY + bounds.height * layer.anchorPoint.y)
+        var target = CATransform3DMakeScale(scale, scale, 1)
+        // AppKit layer anchors are not necessarily at the view's center.
+        target.m41 = (pivot.x - anchor.x) * (1 - scale)
+        target.m42 = (pivot.y - anchor.y) * (1 - scale)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.removeAnimation(forKey: "folderPresentation.depth")
-        layer.sublayerTransform = CATransform3DIdentity
+        layer.sublayerTransform = target
         layer.opacity = targetOpacity
-        if motion != nil {
+        if let motion {
+            layer.add(motion.animation(keyPath: "sublayerTransform", on: layer) {
+                NSValue(caTransform3D: FolderPresentationMotion.transform(from: initial, to: target, fraction: $0))
+            }, forKey: "folderPresentation.depth")
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = initialOpacity
             fade.toValue = targetOpacity
@@ -57,6 +68,7 @@ final class CAFolderBackdropView: NSView {
             fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             layer.add(fade, forKey: "folderPresentation.depthOpacity")
         } else {
+            layer.removeAnimation(forKey: "folderPresentation.depth")
             layer.removeAnimation(forKey: "folderPresentation.depthOpacity")
         }
         CATransaction.commit()
