@@ -3018,14 +3018,6 @@ extension LaunchpadView {
         }
         windowClosingObserver = NotificationCenter.default.addObserver(forName: .launchpadWindowClosing, object: nil, queue: .main) { _ in
             cancelOptionHoldJiggle()
-            if appStore.enableWindowOpenAnimation && appStore.isFullscreenMode {
-                withAnimation(.timingCurve(0.32, 0.0, 0.67, 1.0, duration: 0.22)) {
-                    chromeZoomScale = 1.08
-                }
-                MainActor.assumeIsolated {
-                    folderPresentation.backdrop?.animateLaunchpadZoom(opening: false, duration: 0.22)
-                }
-            }
         }
         if let observer = windowInteractiveObserver {
             NotificationCenter.default.removeObserver(observer)
