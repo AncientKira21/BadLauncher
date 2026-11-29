@@ -1875,6 +1875,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
             window.orderOut(nil)
             window.alphaValue = 1
             window.contentView?.alphaValue = 1
+            if let layer = window.contentView?.layer {
+                layer.removeAnimation(forKey: "windowedPopScale")
+                layer.transform = CATransform3DIdentity
+            }
             self.appStore.isSetting = false
             if self.appStore.rememberLastPage {
                 self.appStore.persistCurrentPageIfNeeded()
@@ -1916,7 +1920,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         }
 
         let isOpening = targetAlpha > 0.5
-        let duration: TimeInterval = isOpening ? 0.28 : 0.22
+        let isWindowed = !appStore.isFullscreenMode
+        let duration: TimeInterval = isOpening ? (isWindowed ? 0.34 : 0.28) : 0.22
         let timing = isOpening
             ? CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
             : CAMediaTimingFunction(controlPoints: 0.32, 0.0, 0.67, 1.0)
@@ -1925,9 +1930,42 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
             MenuBarAlphaController.shared.animateAlpha(to: isOpening ? 0.0 : 1.0, duration: duration)
         }
 
+        if isWindowed, let contentView = window.contentView {
+            contentView.wantsLayer = true
+            if let layer = contentView.layer {
+                let bounds = contentView.bounds
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                layer.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+                layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+                layer.removeAnimation(forKey: "windowedPopScale")
+                if isOpening {
+                    layer.transform = CATransform3DIdentity
+                    let spring = CASpringAnimation(keyPath: "transform")
+                    spring.fromValue = NSValue(caTransform3D: CATransform3DMakeScale(0.88, 0.88, 1.0))
+                    spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
+                    spring.damping = 19
+                    spring.stiffness = 320
+                    spring.mass = 0.85
+                    spring.duration = spring.settlingDuration
+                    layer.add(spring, forKey: "windowedPopScale")
+                } else {
+                    let outTransform = CATransform3DMakeScale(1.08, 1.08, 1.0)
+                    let anim = CABasicAnimation(keyPath: "transform")
+                    anim.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+                    anim.toValue = NSValue(caTransform3D: outTransform)
+                    anim.duration = duration
+                    anim.timingFunction = timing
+                    layer.transform = outTransform
+                    layer.add(anim, forKey: "windowedPopScale")
+                }
+                CATransaction.commit()
+            }
+        }
+
         isAnimatingWindow = true
         NSAnimationContext.runAnimationGroup({ ctx in
-            ctx.duration = duration
+            ctx.duration = isWindowed && isOpening ? 0.20 : duration
             ctx.timingFunction = timing
             window.animator().alphaValue = targetAlpha
             window.contentView?.animator().alphaValue = targetAlpha

@@ -2869,7 +2869,7 @@ extension LaunchpadView {
             DispatchQueue.main.async {
                 AppDelegate.shared?.launchpadWindow?.makeFirstResponder(nil)
             }
-            if appStore.enableWindowOpenAnimation {
+            if appStore.enableWindowOpenAnimation && appStore.isFullscreenMode {
                 chromeZoomScale = 1.08
                 withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.28)) {
                     chromeZoomScale = 1.0
@@ -2877,6 +2877,8 @@ extension LaunchpadView {
                 MainActor.assumeIsolated {
                     folderPresentation.backdrop?.animateLaunchpadZoom(opening: true, duration: 0.28)
                 }
+            } else {
+                chromeZoomScale = 1.0
             }
         }
         if let observer = windowClosingObserver {
@@ -2885,7 +2887,7 @@ extension LaunchpadView {
         }
         windowClosingObserver = NotificationCenter.default.addObserver(forName: .launchpadWindowClosing, object: nil, queue: .main) { _ in
             cancelOptionHoldJiggle()
-            if appStore.enableWindowOpenAnimation {
+            if appStore.enableWindowOpenAnimation && appStore.isFullscreenMode {
                 withAnimation(.timingCurve(0.32, 0.0, 0.67, 1.0, duration: 0.22)) {
                     chromeZoomScale = 1.08
                 }
