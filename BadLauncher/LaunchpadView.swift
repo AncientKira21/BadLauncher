@@ -211,6 +211,7 @@ struct LaunchpadView: View {
     @State private var postOnboardingGridOpacity: Double = 1
     @State private var postOnboardingGridScale: CGFloat = 1
     @State private var pendingPostOnboardingReveal: Bool = false
+    @State private var stableFullscreenDockHeight: CGFloat = 0
 
     init(appStore: AppStore) {
         _appStore = ObservedObject(wrappedValue: appStore)
@@ -774,22 +775,35 @@ struct LaunchpadView: View {
         AppDelegate.shared?.hideWindow()
     }
 
-    private var fullscreenLiveDockHeight: CGFloat {
-        guard config.isFullscreen, !appStore.hideDock,
-              let screen = AppDelegate.shared?.launchpadWindow?.screen ?? NSScreen.main else { return 0 }
-        return max(0, screen.visibleFrame.minY - screen.frame.minY)
+    private func captureStableDockHeightIfIdle() {
+        guard config.isFullscreen, !isFolderOpen, !appStore.hideDock,
+              let screen = AppDelegate.shared?.launchpadWindow?.screen ?? NSScreen.main else { return }
+        let live = max(0, screen.visibleFrame.minY - screen.frame.minY)
+        if live > 1 {
+            stableFullscreenDockHeight = live
+        }
+    }
+
+    private var effectiveFullscreenBottomPadding: CGFloat {
+        guard config.isFullscreen else { return 0 }
+        if appStore.hideDock {
+            return 22
+        }
+        let dockHeight: CGFloat
+        if stableFullscreenDockHeight > 1 {
+            dockHeight = stableFullscreenDockHeight
+        } else if !isFolderOpen,
+                  let screen = AppDelegate.shared?.launchpadWindow?.screen ?? NSScreen.main {
+            dockHeight = max(0, screen.visibleFrame.minY - screen.frame.minY)
+        } else {
+            dockHeight = 0
+        }
+        return dockHeight > 1 ? dockHeight + 12 : 22
     }
 
     private func launchpadMainContent(in geo: GeometryProxy) -> some View {
         let actualTopPadding = config.isFullscreen ? geo.size.height * config.topPadding : 0
-        let actualBottomPadding: CGFloat = {
-            guard config.isFullscreen else { return 0 }
-            let dockHeight = fullscreenLiveDockHeight
-            if appStore.hideDock || dockHeight <= 1 {
-                return 22
-            }
-            return dockHeight + 12
-        }()
+        let actualBottomPadding = effectiveFullscreenBottomPadding
         let actualHorizontalPadding = config.isFullscreen ? geo.size.width * config.horizontalPadding : 0
         let indicatorTopPadding = appStore.effectivePageIndicatorTopPadding(for: currentScreenID)
         let indicatorOffset = appStore.effectivePageIndicatorOffset(for: currentScreenID)
@@ -1295,7 +1309,7 @@ struct LaunchpadView: View {
                 let h = proxy.size.height
                 let topSafe = max(0, headerTotalHeight)
                 let bottomPad = config.isFullscreen
-                    ? max(fullscreenLiveDockHeight > 1 ? fullscreenLiveDockHeight + 12 : 24, 24)
+                    ? max(effectiveFullscreenBottomPadding, 24)
                     : 24
                 let sidePad = max(config.isFullscreen ? w * config.horizontalPadding : 0, 24)
 
@@ -2993,6 +3007,7 @@ extension LaunchpadView {
         windowObserver = NotificationCenter.default.addObserver(forName: .launchpadWindowShown, object: nil, queue: .main) { _ in
             isWindowVisible = true
             appStore.applyReturnToMainPagePolicyIfNeeded()
+            captureStableDockHeightIfIdle()
             refreshBackgroundImage(reason: .windowShown)
             isKeyboardNavigationActive = false
             selectedIndex = 0
@@ -3018,6 +3033,14 @@ extension LaunchpadView {
         }
         windowClosingObserver = NotificationCenter.default.addObserver(forName: .launchpadWindowClosing, object: nil, queue: .main) { _ in
             cancelOptionHoldJiggle()
+            if appStore.enableWindowOpenAnimation && appStore.isFullscreenMode {
+                withAnimation(.timingCurve(0.32, 0.0, 0.67, 1.0, duration: 0.22)) {
+                    chromeZoomScale = 1.08
+                }
+                MainActor.assumeIsolated {
+                    folderPresentation.backdrop?.animateLaunchpadZoom(opening: false, duration: 0.22)
+                }
+            }
         }
         if let observer = windowInteractiveObserver {
             NotificationCenter.default.removeObserver(observer)
