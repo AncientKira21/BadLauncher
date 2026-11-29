@@ -684,6 +684,13 @@ struct LaunchpadView: View {
     }
 
     private func handleHeaderBackgroundTap() {
+        if let grid = folderPresentation.grid,
+           grid.isBatchSelectionMode || !grid.batchSelectedAppPathsOrdered.isEmpty {
+            grid.disableBatchSelectionMode()
+            isKeyboardNavigationActive = false
+            selectedIndex = nil
+            return
+        }
         guard appStore.clickEmptySpaceToClose,
               !appStore.shouldShowOnboarding,
               appStore.openFolder == nil,
@@ -3100,22 +3107,26 @@ extension LaunchpadView {
             return nil
         }
 
-        // Shift + 方向键翻页
-        if event.modifierFlags.contains(.shift) {
-            switch code {
-            case 123: // left arrow - 向前翻页
-                guard isKeyboardNavigationActive else { return event }
-                navigateToPreviousPage(bouncingAtEdge: !edgeBounceUsed)
+        // Shift + Arrow Key: extend multi-selection as keyboard navigation moves
+        if event.modifierFlags.contains(.shift), let (dx, dy) = arrowDelta(for: code) {
+            if isSearchFieldFocused, isIMEComposing() { return event }
+            if !isKeyboardNavigationActive {
+                isKeyboardNavigationActive = true
                 setSelectionToPageStart(appStore.currentPage)
+                clampSelection()
+                if let idx = selectedIndex {
+                    folderPresentation.grid?.selectBatchApp(at: idx)
+                }
                 return nil
-            case 124: // right arrow - 向后翻页
-                guard isKeyboardNavigationActive else { return event }
-                navigateToNextPage(bouncingAtEdge: !edgeBounceUsed)
-                setSelectionToPageStart(appStore.currentPage)
-                return nil
-            default:
-                break
             }
+            if let currentIdx = selectedIndex {
+                folderPresentation.grid?.selectBatchApp(at: currentIdx)
+            }
+            moveSelection(dx: dx, dy: dy)
+            if let newIdx = selectedIndex {
+                folderPresentation.grid?.selectBatchApp(at: newIdx)
+            }
+            return nil
         }
 
         if code == 125 { // down arrow activates navigation first

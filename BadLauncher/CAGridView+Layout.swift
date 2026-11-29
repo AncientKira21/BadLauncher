@@ -437,24 +437,10 @@ extension CAGridView {
             let pageStart = pageIndex * itemsPerPage
             for (localIndex, containerLayer) in pageLayers.enumerated() {
                 let globalIndex = pageStart + localIndex
-                guard items.indices.contains(globalIndex),
-                      case .app(let app) = items[globalIndex],
-                      let checkboxLayer = containerLayer.sublayers?.first(where: { $0.name == "batchSelectionCheckbox" }) else {
-                    continue
+                if let checkboxLayer = containerLayer.sublayers?.first(where: { $0.name == "batchSelectionCheckbox" }) {
+                    checkboxLayer.isHidden = true
                 }
-                let isSelected = batchSelectedAppPathSet.contains(app.url.path)
-                checkboxLayer.isHidden = !isBatchSelectionMode
-                if isSelected {
-                    checkboxLayer.backgroundColor = NSColor.systemBlue.cgColor
-                    checkboxLayer.borderColor = NSColor.systemBlue.withAlphaComponent(0.95).cgColor
-                } else {
-                    checkboxLayer.backgroundColor = NSColor.white.withAlphaComponent(0.88).cgColor
-                    checkboxLayer.borderColor = NSColor.black.withAlphaComponent(0.35).cgColor
-                }
-                if let markLayer = checkboxLayer.sublayers?.first(where: { $0.name == "batchSelectionCheckboxMark" }) as? CAShapeLayer {
-                    markLayer.isHidden = !isSelected
-                    markLayer.strokeColor = NSColor.white.cgColor
-                }
+                applyScaleForIndex(globalIndex, animated: false)
             }
         }
 

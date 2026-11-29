@@ -598,6 +598,11 @@ final class CAGridView: NSView, CALayerDelegate, NSDraggingSource {
             // print("⚠️ [CAGrid #\(instanceId)] Window hidden - but no window, ignoring")
             return
         }
+        marqueeLayer?.removeFromSuperlayer()
+        marqueeLayer = nil
+        isMarqueeSelecting = false
+        disableBatchSelectionMode()
+        updateSelection(nil, animated: false)
         // print("🚀 [CAGrid #\(instanceId)] Window hidden, hasMonitor=\(scrollEventMonitor != nil)")
         // 不再移除监听器 - 让它保持活跃，这样窗口重新显示时就能立即使用
         // removeScrollEventMonitor()
@@ -987,6 +992,20 @@ final class CAGridView: NSView, CALayerDelegate, NSDraggingSource {
             batchSelectedAppPathsOrdered.append(path)
         }
         refreshBatchSelectionUI()
+    }
+
+    func selectBatchApp(at index: Int) {
+        guard allowsBatchSelectionMode, !isLayoutLocked else { return }
+        guard items.indices.contains(index), case .app(let app) = items[index] else { return }
+        if !isBatchSelectionMode {
+            enableBatchSelectionMode()
+        }
+        let path = app.url.path
+        if !batchSelectedAppPathSet.contains(path) {
+            batchSelectedAppPathSet.insert(path)
+            batchSelectedAppPathsOrdered.append(path)
+            refreshBatchSelectionUI()
+        }
     }
 
     func orderedBatchDragPaths(leadingAppPath path: String) -> [String] {

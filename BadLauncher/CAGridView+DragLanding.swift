@@ -171,6 +171,12 @@ extension CAGridView {
         removeDraggingVisuals()
         destination?.removeAnimation(forKey: "opacity")
         destination?.opacity = 1
+        for page in iconLayers {
+            for cell in page where cell.opacity < 1 {
+                cell.removeAnimation(forKey: "opacity")
+                cell.opacity = 1
+            }
+        }
         syncFolderGlass()
         CATransaction.commit()
     }

@@ -286,6 +286,22 @@ extension CAGridView {
             return
         }
 
+        // Shift+Click toggles an app in/out of multi-selection
+        if event.modifierFlags.contains(.shift),
+           allowsBatchSelectionMode,
+           !isLayoutLocked,
+           let (item, _) = itemAt(location),
+           case .app(let app) = item {
+            if !isBatchSelectionMode {
+                enableBatchSelectionMode()
+            }
+            toggleBatchSelection(forAppPath: app.url.path)
+            if batchSelectedAppPathsOrdered.isEmpty {
+                disableBatchSelectionMode()
+            }
+            return
+        }
+
         if let (item, index) = itemAt(location) {
             // print("🖱️ [CAGrid] Hit item: \(item.name) at index \(index)")
             // Reopening a folder immediately after dismissal may be classified
@@ -471,15 +487,23 @@ extension CAGridView {
     func startDragging(item: LaunchpadItem, index: Int, at point: CGPoint) {
         guard !isLayoutLocked, allowsItemDragging else { return }
         if isBatchSelectionMode {
-            guard case .app(let app) = item else { return }
-            let dragPath = app.url.path
-            let orderedBatch = orderedBatchDragPaths(leadingAppPath: dragPath)
-            guard !orderedBatch.isEmpty else { return }
-            batchDraggingAppPathsOrdered = orderedBatch
-            batchHiddenCompanionIndices = orderedBatch
-                .compactMap { globalIndex(forAppPath: $0) }
-                .filter { $0 != index }
-        } else {
+            if case .app(let app) = item {
+                let dragPath = app.url.path
+                let orderedBatch = orderedBatchDragPaths(leadingAppPath: dragPath)
+                if !orderedBatch.isEmpty {
+                    batchDraggingAppPathsOrdered = orderedBatch
+                    batchHiddenCompanionIndices = orderedBatch
+                        .compactMap { globalIndex(forAppPath: $0) }
+                        .filter { $0 != index }
+                } else {
+                    // Dragging an unselected app exits batch mode and drags it normally (Finder behavior)
+                    disableBatchSelectionMode()
+                }
+            } else {
+                disableBatchSelectionMode()
+            }
+        }
+        if !isBatchSelectionMode {
             // Allow dragging apps and folders in normal mode.
             switch item {
             case .app, .folder:
@@ -607,6 +631,78 @@ extension CAGridView {
         container.addSublayer(iconLayer)
 
         if case .app = item, batchDraggingAppPathsOrdered.count > 1 {
+            // Finder-style animated stack of up to 3 trailing icons behind the lead icon
+            let trailingPaths = Array(batchDraggingAppPathsOrdered.dropFirst().prefix(3))
+            let stackConfigs: [(dx: CGFloat, dy: CGFloat, angleDeg: CGFloat)] = [
+                (dx: 5, dy: 4, angleDeg: -8.0),
+                (dx: -5, dy: 3, angleDeg: 7.0),
+                (dx: 2, dy: -3, angleDeg: -4.0)
+            ]
+            let centerPos = CGPoint(x: actualIconSize / 2, y: actualIconSize / 2)
+            for (stackIdx, appPath) in trailingPaths.enumerated().reversed() {
+                let cfg = stackConfigs[min(stackIdx, stackConfigs.count - 1)]
+                let backLayer = CALayer()
+                backLayer.bounds = CGRect(x: 0, y: 0, width: actualIconSize, height: actualIconSize)
+                backLayer.contentsGravity = .resizeAspect
+                backLayer.contentsScale = scale
+                backLayer.shadowColor = NSColor.black.cgColor
+                backLayer.shadowOpacity = 0.28
+                backLayer.shadowRadius = 6
+                backLayer.shadowOffset = CGSize(width: 0, height: -2)
+
+                let backIcon = IconStore.shared.icon(forPath: appPath)
+                let renderSize = NSSize(width: actualIconSize * scale, height: actualIconSize * scale)
+                let rendered = NSImage(size: renderSize)
+                rendered.lockFocus()
+                backIcon.draw(in: NSRect(origin: .zero, size: renderSize))
+                rendered.unlockFocus()
+                if let cgImg = rendered.cgImage(forProposedRect: nil, context: nil, hints: nil) {
+                    backLayer.contents = cgImg
+                }
+
+                let finalPos = CGPoint(x: centerPos.x + cfg.dx, y: centerPos.y + cfg.dy)
+                let finalTransform = CATransform3DMakeRotation(cfg.angleDeg * .pi / 180.0, 0, 0, 1)
+                backLayer.position = finalPos
+                backLayer.transform = finalTransform
+
+                // Animate smoothly from the icon's original grid position into the Finder stack!
+                var startPos = centerPos
+                if let rootLayer = self.layer,
+                   let gIdx = globalIndex(forAppPath: appPath) {
+                    let pIdx = gIdx / itemsPerPage
+                    let lIdx = gIdx % itemsPerPage
+                    if pIdx < iconLayers.count, lIdx < iconLayers[pIdx].count,
+                       let parentLayer = iconLayers[pIdx][lIdx].superlayer {
+                        let cellInView = rootLayer.convert(iconLayers[pIdx][lIdx].frame, from: parentLayer)
+                        let dxFromCursor = cellInView.midX - point.x
+                        let dyFromCursor = cellInView.midY - point.y
+                        let clampedDX = max(-220, min(220, dxFromCursor))
+                        let clampedDY = max(-220, min(220, dyFromCursor))
+                        startPos = CGPoint(x: centerPos.x + clampedDX, y: centerPos.y + clampedDY)
+                    }
+                }
+
+                container.insertSublayer(backLayer, below: iconLayer)
+
+                let posAnim = CASpringAnimation(keyPath: "position")
+                posAnim.fromValue = NSValue(point: startPos)
+                posAnim.toValue = NSValue(point: finalPos)
+                posAnim.damping = 18
+                posAnim.stiffness = 280
+                posAnim.mass = 0.8
+                posAnim.duration = posAnim.settlingDuration
+                backLayer.add(posAnim, forKey: "finderStackGatherPos")
+
+                let rotAnim = CASpringAnimation(keyPath: "transform")
+                rotAnim.fromValue = NSValue(caTransform3D: CATransform3DIdentity)
+                rotAnim.toValue = NSValue(caTransform3D: finalTransform)
+                rotAnim.damping = 18
+                rotAnim.stiffness = 280
+                rotAnim.mass = 0.8
+                rotAnim.duration = rotAnim.settlingDuration
+                backLayer.add(rotAnim, forKey: "finderStackGatherRot")
+            }
+
             addBatchDragCountBadge(to: container, count: batchDraggingAppPathsOrdered.count)
         }
 
@@ -709,9 +805,9 @@ extension CAGridView {
                              width: badgeSize,
                              height: badgeSize)
         badge.cornerRadius = badgeSize * 0.5
-        badge.backgroundColor = NSColor.systemBlue.cgColor
-        badge.borderColor = NSColor.white.withAlphaComponent(0.85).cgColor
-        badge.borderWidth = 1
+        badge.backgroundColor = NSColor.systemRed.cgColor
+        badge.borderColor = NSColor.white.withAlphaComponent(0.9).cgColor
+        badge.borderWidth = 1.2
         badge.zPosition = 40
 
         let text = CATextLayer()
@@ -1175,7 +1271,11 @@ extension CAGridView {
 
         let pressScale: CGFloat = (pressedIndex == index && activePressEffectEnabled) ? CGFloat(activePressScale) : 1.0
 
-        let isSelected = (selectedIndex == index)
+        let isBatchSelected: Bool = {
+            guard items.indices.contains(index), case .app(let app) = items[index] else { return false }
+            return batchSelectedAppPathSet.contains(app.url.path)
+        }()
+        let isSelected = (selectedIndex == index) || isBatchSelected
         var iconScale: CGFloat = 1.0
         if dropTargetIndex == index {
             // Creating a folder expands only its temporary backplate.
@@ -1562,9 +1662,9 @@ extension CAGridView {
             return
         }
 
-        // If we did a reorder, data will update and rebuild layers
+        // If we did a reorder or batch folder merge, data will update and rebuild layers
         // Delay clearing dragging state to avoid visual glitches during rebuild
-        if didReorder {
+        if didReorder || didMerge {
             // Save drag index before clearing
             let savedDragIndex = draggingIndex
             
