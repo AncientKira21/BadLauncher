@@ -1647,7 +1647,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] isSetting in
-                guard let self, !isSetting, !self.appStore.isFullscreenMode, let window = self.window else { return }
+                guard let self, let window = self.window else { return }
+                if isSetting {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+                        guard let self else { return }
+                        self.applyAppearancePreference(self.appStore.effectiveAppearancePreference)
+                    }
+                    return
+                }
+                guard !self.appStore.isFullscreenMode else { return }
                 // Re-apply the authoritative windowed frame right after the Settings sheet finishes dismissing
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self] in
                     guard let self, !self.appStore.isSetting, !self.appStore.isFullscreenMode else { return }
@@ -1771,8 +1779,9 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
 
     private func applyAppearancePreference(_ preference: AppearancePreference) {
         let appAppearance = preference.nsAppearance.flatMap { NSAppearance(named: $0) }
-        // Theme applies to Windowed Mode's window color (and Settings); Fullscreen Launchpad always stays dark.
+        // Theme applies to Windowed Mode's window color and Settings sheet; Fullscreen Launchpad always stays dark.
         window?.appearance = appStore.isFullscreenMode ? NSAppearance(named: .darkAqua) : appAppearance
+        window?.attachedSheet?.appearance = appAppearance
         NSApp.appearance = appAppearance
     }
 

@@ -358,10 +358,23 @@ struct LaunchpadView: View {
          }
     }
 
+    private var resolvedSettingsColorScheme: ColorScheme {
+        switch appStore.effectiveAppearancePreference {
+        case .light:
+            return .light
+        case .dark:
+            return .dark
+        case .system:
+            let match = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua])
+            return match == .darkAqua ? .dark : .light
+        }
+    }
+
     private var launchpadEventBoundView: some View {
         launchpadBaseView
         .sheet(isPresented: $appStore.isSetting) {
             SettingsView(appStore: appStore)
+                .preferredColorScheme(resolvedSettingsColorScheme)
         }
         .onChange(of: appStore.followScrollPagingEnabled) { _, _ in
             if scrollState.followOffset != 0 || scrollState.accumulatedX != 0 || scrollState.isUserSwiping {
