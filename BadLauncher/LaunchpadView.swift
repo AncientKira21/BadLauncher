@@ -615,19 +615,34 @@ struct LaunchpadView: View {
     }
 
     private var launchpadStyledContent: some View {
-        GeometryReader { geo in
+        let cornerRadius: CGFloat = appStore.isFullscreenMode ? 0 : 28
+        return GeometryReader { geo in
             launchpadMainContent(in: geo)
         }
-        .padding()
-        .launchpadBackgroundStyle(displayedBackgroundImage != nil ? .unfiltered : effectiveBackgroundStyle,
-                                  cornerRadius: appStore.isFullscreenMode ? 0 : 30,
-                                  forcedColor: appStore.developmentBackgroundOverride.color,
-                                  maskColor: appStore.backgroundMaskColor(for: colorScheme))
+        .padding(appStore.isFullscreenMode ? 16 : 6)
+        .launchpadBackgroundStyle(
+            appStore.isFullscreenMode
+                ? (displayedBackgroundImage != nil ? .unfiltered : effectiveBackgroundStyle)
+                : .glass,
+            cornerRadius: cornerRadius,
+            forcedColor: appStore.developmentBackgroundOverride.color,
+            maskColor: appStore.isFullscreenMode ? appStore.backgroundMaskColor(for: colorScheme) : nil
+        )
+        .overlay {
+            if !appStore.isFullscreenMode {
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(
+                        Color.white.opacity(colorScheme == .dark ? 0.22 : 0.45),
+                        lineWidth: 0.75
+                    )
+                    .allowsHitTesting(false)
+            }
+        }
     }
 
     private var launchpadBackdropLayer: some View {
         ZStack {
-            if displayedBackgroundImage == nil {
+            if appStore.isFullscreenMode && displayedBackgroundImage == nil {
                 Color.black.opacity(backdropOpacity)
             }
             if onboardingLightFilterOpacity > 0 {
@@ -640,7 +655,8 @@ struct LaunchpadView: View {
     }
 
     private var displayedBackgroundImage: CGImage? {
-        guard appStore.backgroundImageEnabled,
+        guard appStore.isFullscreenMode,
+              appStore.backgroundImageEnabled,
               appStore.developmentBackgroundOverride.color == nil else {
             return nil
         }
@@ -725,66 +741,61 @@ struct LaunchpadView: View {
                     ?? Color.white.opacity(0.22)
 
                 if !config.isFullscreen {
-                    VStack(spacing: 0) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Color.primary.opacity(0.55))
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundStyle(Color.primary.opacity(0.55))
 
-                            TextField("Search Applications", text: $appStore.searchText)
-                                .font(.system(size: 15, weight: .regular))
-                                .textFieldStyle(.plain)
+                        TextField("Search Applications", text: $appStore.searchText)
+                            .font(.system(size: 16, weight: .regular))
+                            .textFieldStyle(.plain)
 
-                            if !appStore.searchText.isEmpty {
+                        if !appStore.searchText.isEmpty {
+                            Button {
+                                appStore.clearSearch()
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 16, weight: .regular))
+                                    .foregroundStyle(Color.primary.opacity(0.55))
+                                    .frame(width: 18, height: 18)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            if appStore.showQuickRefreshButton {
                                 Button {
-                                    appStore.clearSearch()
+                                    appStore.refresh()
                                 } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 15, weight: .regular))
-                                        .foregroundStyle(Color.primary.opacity(0.55))
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 14.5, weight: .medium))
+                                        .foregroundStyle(Color.primary.opacity(0.6))
                                         .frame(width: 18, height: 18)
                                 }
                                 .buttonStyle(.plain)
-                            } else {
-                                if appStore.showQuickRefreshButton {
-                                    Button {
-                                        appStore.refresh()
-                                    } label: {
-                                        Image(systemName: "arrow.clockwise")
-                                            .font(.system(size: 14, weight: .medium))
-                                            .foregroundStyle(Color.primary.opacity(0.6))
-                                            .frame(width: 18, height: 18)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-
-                                Button {
-                                    guard !appStore.shouldShowOnboarding else { return }
-                                    appStore.isSetting = true
-                                } label: {
-                                    Image(systemName: "ellipsis.circle")
-                                        .font(.system(size: 17, weight: .regular))
-                                        .foregroundStyle(Color.primary.opacity(0.6))
-                                        .frame(width: 20, height: 20)
-                                }
-                                .buttonStyle(.plain)
                             }
-                        }
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 12)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            guard !isFolderOpen, !appStore.shouldShowOnboarding else { return }
-                            isSearchFieldFocused = true
-                        }
-                        .disabled(isFolderOpen || appStore.shouldShowOnboarding)
-                        .allowsHitTesting(!appStore.shouldShowOnboarding)
-                        .focused($isSearchFieldFocused)
 
-                        Rectangle()
-                            .fill(Color.primary.opacity(0.10))
-                            .frame(height: 1)
+                            Button {
+                                guard !appStore.shouldShowOnboarding else { return }
+                                appStore.isSetting = true
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                                    .font(.system(size: 18, weight: .regular))
+                                    .foregroundStyle(Color.primary.opacity(0.6))
+                                    .frame(width: 22, height: 22)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.top, 12)
+                    .padding(.bottom, 6)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard !isFolderOpen, !appStore.shouldShowOnboarding else { return }
+                        isSearchFieldFocused = true
+                    }
+                    .disabled(isFolderOpen || appStore.shouldShowOnboarding)
+                    .allowsHitTesting(!appStore.shouldShowOnboarding)
+                    .focused($isSearchFieldFocused)
                 } else if appStore.searchBarStyle == .classicMacOS || appStore.searchBarStyle == .classicLaunchpad {
                     let isSearching = isSearchFieldFocused || !appStore.searchText.isEmpty
                     let isClassicRect = appStore.searchBarStyle == .classicLaunchpad
