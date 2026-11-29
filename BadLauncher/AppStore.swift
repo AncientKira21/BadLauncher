@@ -1923,6 +1923,12 @@ final class AppStore: ObservableObject {
         didSet {
             guard hideDock != oldValue else { return }
             UserDefaults.standard.set(hideDock, forKey: "hideDock")
+            // When hiding the Dock in Fullscreen Mode, expand 7x5 -> 7x6 (and restore 7x6 -> 7x5 when shown)
+            if hideDock, gridRowsPerPage == 5 {
+                gridRowsPerPage = 6
+            } else if !hideDock, gridRowsPerPage == 6 {
+                gridRowsPerPage = 5
+            }
         }
     }
 
