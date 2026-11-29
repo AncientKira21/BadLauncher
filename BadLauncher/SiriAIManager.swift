@@ -65,7 +65,7 @@ final class SiriAIManager: ObservableObject {
         case .unavailable(.deviceNotEligible):
             return "Apple Intelligence is not supported on this Mac."
         case .unavailable(.appleIntelligenceNotEnabled):
-            return "Enable Apple Intelligence in System Settings to use Siri AI."
+            return "Enable Apple Intelligence in System Settings to use On-Device AI."
         case .unavailable(.modelNotReady):
             return "Apple Intelligence model is not installed yet or is still downloading."
         case .unavailable:
@@ -156,7 +156,7 @@ final class SiriAIManager: ObservableObject {
                     if Task.isCancelled { return }
                     self.updateMessage(
                         id: assistantMessageID,
-                        text: "Siri AI ran into an issue: \(error.localizedDescription)",
+                        text: "On-Device AI ran into an issue: \(error.localizedDescription)",
                         actionBadge: nil
                     )
                     return
@@ -395,7 +395,7 @@ final class SiriAIManager: ObservableObject {
             SwitchLaunchpadSettingTool(manager: self)
         ]
         let instructions = """
-        You are Siri AI integrated inside BadLauncher on macOS.
+        You are an on-device AI assistant powered by Apple Intelligence inside BadLauncher on macOS.
         Help the user open applications, organize folders, hide or restore apps, adjust Launchpad appearance or mode, and answer brief helpful questions.
         Keep responses concise, friendly, and clear. Always use your tools when the user asks to open an app, manage folders, inspect their apps/folders, or change Launchpad settings.
         """

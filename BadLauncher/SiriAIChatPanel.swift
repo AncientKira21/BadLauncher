@@ -208,7 +208,7 @@ struct SiriAIChatPanel: View {
 
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: 6) {
-                        Text("Siri AI")
+                        Text("On-Device AI")
                             .font(.system(size: 14, weight: .semibold))
                         Text("BETA")
                             .font(.system(size: 9.5, weight: .bold))
@@ -247,7 +247,7 @@ struct SiriAIChatPanel: View {
                         .background(Circle().fill(Color.primary.opacity(0.08)))
                 }
                 .buttonStyle(.plain)
-                .help("Close Siri AI")
+                .help("Close On-Device AI")
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 12)
@@ -260,7 +260,7 @@ struct SiriAIChatPanel: View {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         if siriAI.messages.isEmpty {
                             VStack(alignment: .leading, spacing: 10) {
-                                Text("Ask Siri AI to open apps, organize folders, hide apps, or adjust Launchpad.")
+                                Text("Ask On-Device AI to open apps, organize folders, hide apps, or adjust Launchpad.")
                                     .font(.system(size: 13))
                                     .foregroundStyle(.secondary)
 
@@ -312,7 +312,7 @@ struct SiriAIChatPanel: View {
 
             // Follow-up composer
             HStack(spacing: 8) {
-                TextField("Ask Siri AI...", text: $draftMessage)
+                TextField("Ask On-Device AI...", text: $draftMessage)
                     .textFieldStyle(.plain)
                     .font(.system(size: 13.5))
                     .focused($isDraftFocused)

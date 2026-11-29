@@ -3584,7 +3584,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                     .opacity(isAvailable ? 1.0 : 0.4)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text("Siri AI")
+                        Text("On-Device AI")
                             .font(.headline)
                         Text("BETA")
                             .font(.system(size: 10, weight: .bold))
@@ -3593,7 +3593,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                             .background(Capsule().fill(Color.accentColor.opacity(isAvailable ? 0.18 : 0.08)))
                             .foregroundStyle(isAvailable ? Color.accentColor : Color.secondary)
                     }
-                    Text("Adds \"Search or Ask\" with a glowing cursor, Dark Mode default, and inline Siri AI chat to open and manage apps.")
+                    Text("Uses Apple Intelligence on-device for \"Search or Ask\" with a glowing cursor, Dark Mode default, and inline AI chat to open and manage apps.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -3622,7 +3622,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                     Text(appStore.siriAI.availabilityLabel)
                         .font(.footnote.weight(.medium))
                     Spacer()
-                    Text("Press Return in \"Search or Ask\" or click the Siri button to chat.")
+                    Text("Press Return in \"Search or Ask\" or click the AI button to chat.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
