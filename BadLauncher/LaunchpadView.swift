@@ -774,22 +774,9 @@ struct LaunchpadView: View {
         AppDelegate.shared?.hideWindow()
     }
 
-    private var fullscreenLiveDockHeight: CGFloat {
-        guard config.isFullscreen, !appStore.hideDock,
-              let screen = AppDelegate.shared?.launchpadWindow?.screen ?? NSScreen.main else { return 0 }
-        return max(0, screen.visibleFrame.minY - screen.frame.minY)
-    }
-
     private func launchpadMainContent(in geo: GeometryProxy) -> some View {
         let actualTopPadding = config.isFullscreen ? geo.size.height * config.topPadding : 0
-        let actualBottomPadding: CGFloat = {
-            guard config.isFullscreen else { return 0 }
-            let dockHeight = fullscreenLiveDockHeight
-            if appStore.hideDock || dockHeight <= 1 {
-                return 22
-            }
-            return dockHeight + 12
-        }()
+        let actualBottomPadding = config.isFullscreen ? geo.size.height * config.bottomPadding : 0
         let actualHorizontalPadding = config.isFullscreen ? geo.size.width * config.horizontalPadding : 0
         let indicatorTopPadding = appStore.effectivePageIndicatorTopPadding(for: currentScreenID)
         let indicatorOffset = appStore.effectivePageIndicatorOffset(for: currentScreenID)
@@ -1294,9 +1281,7 @@ struct LaunchpadView: View {
                 let w = proxy.size.width
                 let h = proxy.size.height
                 let topSafe = max(0, headerTotalHeight)
-                let bottomPad = config.isFullscreen
-                    ? max(fullscreenLiveDockHeight > 1 ? fullscreenLiveDockHeight + 12 : 24, 24)
-                    : 24
+                let bottomPad = max(config.isFullscreen ? h * config.bottomPadding : 0, 24)
                 let sidePad = max(config.isFullscreen ? w * config.horizontalPadding : 0, 24)
 
                 // Header area: pass through.
