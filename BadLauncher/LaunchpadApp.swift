@@ -1521,9 +1521,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         guard let screen = NSScreen.main else { return }
         let rect = calculateContentRect(for: screen)
         
-        window = BorderlessWindow(contentRect: rect, styleMask: [.borderless, .fullSizeContentView], backing: .buffered, defer: false)
+        window = BorderlessWindow(contentRect: rect, styleMask: [.borderless, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
         window?.delegate = self
-        window?.isMovable = false
+        window?.isMovable = !appStore.isFullscreenMode
+        window?.isMovableByWindowBackground = !appStore.isFullscreenMode
         window?.level = .floating
         window?.collectionBehavior = [.transient, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle]
         window?.isOpaque = false
@@ -1758,6 +1759,14 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         guard let window = window else { return }
         let screen = getCurrentActiveScreen() ?? NSScreen.main!
         updateMinimumWindowSize(window, for: screen)
+        window.isMovable = !isFullscreen
+        window.isMovableByWindowBackground = !isFullscreen
+        if isFullscreen {
+            window.styleMask.remove(.resizable)
+            window.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        } else {
+            window.styleMask.insert(.resizable)
+        }
         window.contentAspectRatio = isFullscreen ? NSSize(width: 0, height: 0) : NSSize(width: 4, height: 3)
         window.setFrame(isFullscreen ? screen.frame : calculateContentRect(for: screen), display: true)
         applyCornerRadius()
@@ -1777,16 +1786,41 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         contentView.layer?.masksToBounds = true
     }
     
+    private var customWindowedFrame: NSRect? = nil
+    private var isSnappingWindowCenter = false
+    private var wasSnappedCenterX = false
+    private var wasSnappedCenterY = false
+
     private func calculateContentRect(for screen: NSScreen) -> NSRect {
-        CompactWindowLayout.frame(in: screen.visibleFrame, minimum: minimumContentSize,
-                                  maximumWidth: appStore.compactWindowMaxWidth,
-                                  maximumHeight: appStore.compactWindowMaxHeight)
+        let defaultRect = CompactWindowLayout.frame(in: screen.visibleFrame, minimum: minimumContentSize,
+                                                    maximumWidth: appStore.compactWindowMaxWidth,
+                                                    maximumHeight: appStore.compactWindowMaxHeight)
+        guard let saved = customWindowedFrame else {
+            return defaultRect
+        }
+        let minSize = CompactWindowLayout.minimumSize(in: screen.visibleFrame, preferred: minimumContentSize)
+        let maxSize = CompactWindowLayout.maximumSize(in: screen.visibleFrame,
+                                                      maximumWidth: appStore.compactWindowMaxWidth,
+                                                      maximumHeight: appStore.compactWindowMaxHeight)
+        let w = max(minSize.width, min(saved.width, maxSize.width))
+        let h = w * 3.0 / 4.0
+        let vis = screen.visibleFrame
+        let x = max(vis.minX, min(saved.origin.x, vis.maxX - w))
+        let y = max(vis.minY, min(saved.origin.y, vis.maxY - h))
+        return NSRect(x: x, y: y, width: w, height: h)
     }
 
     private func updateMinimumWindowSize(_ window: NSWindow, for screen: NSScreen) {
-        let size = CompactWindowLayout.minimumSize(in: screen.visibleFrame, preferred: minimumContentSize)
-        window.contentMinSize = size
-        window.minSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: size)).size
+        let minSize = CompactWindowLayout.minimumSize(in: screen.visibleFrame, preferred: minimumContentSize)
+        window.contentMinSize = minSize
+        window.minSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: minSize)).size
+        if !appStore.isFullscreenMode {
+            let maxSize = CompactWindowLayout.maximumSize(in: screen.visibleFrame,
+                                                          maximumWidth: appStore.compactWindowMaxWidth,
+                                                          maximumHeight: appStore.compactWindowMaxHeight)
+            window.contentMaxSize = maxSize
+            window.maxSize = window.frameRect(forContentRect: NSRect(origin: .zero, size: maxSize)).size
+        }
     }
     
     private func getCurrentActiveScreen() -> NSScreen? {
@@ -1942,7 +1976,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
                 if isOpening {
                     layer.transform = CATransform3DIdentity
                     let spring = CASpringAnimation(keyPath: "transform")
-                    spring.fromValue = NSValue(caTransform3D: CATransform3DMakeScale(0.88, 0.88, 1.0))
+                    spring.fromValue = NSValue(caTransform3D: CATransform3DMakeScale(1.08, 1.08, 1.0))
                     spring.toValue = NSValue(caTransform3D: CATransform3DIdentity)
                     spring.damping = 19
                     spring.stiffness = 320
@@ -1982,9 +2016,72 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
     
     func windowWillResize(_ sender: NSWindow, to frameSize: NSSize) -> NSSize {
         let minSize = sender.contentMinSize
+        let maxSize = sender.contentMaxSize
         let contentSize = sender.contentRect(forFrameRect: NSRect(origin: .zero, size: frameSize)).size
-        let clamped = NSSize(width: max(contentSize.width, minSize.width), height: max(contentSize.height, minSize.height))
-        return sender.frameRect(forContentRect: NSRect(origin: .zero, size: clamped)).size
+        let clampedW = max(minSize.width, min(contentSize.width, maxSize.width))
+        let clampedH = max(minSize.height, min(contentSize.height, maxSize.height))
+        return sender.frameRect(forContentRect: NSRect(origin: .zero, size: NSSize(width: clampedW, height: clampedH))).size
+    }
+
+    func windowDidResize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              window == self.window,
+              !appStore.isFullscreenMode,
+              windowIsVisible else { return }
+        customWindowedFrame = window.frame
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              window == self.window,
+              !appStore.isFullscreenMode,
+              windowIsVisible,
+              !isSnappingWindowCenter,
+              let screen = window.screen ?? getCurrentActiveScreen() ?? NSScreen.main else { return }
+
+        let visible = screen.visibleFrame
+        var frame = window.frame
+        let snapThreshold: CGFloat = 18
+
+        let nearCenterX = abs(frame.midX - visible.midX) <= snapThreshold
+        let nearCenterY = abs(frame.midY - visible.midY) <= snapThreshold
+
+        var didSnap = false
+        var shouldHaptic = false
+
+        if nearCenterX {
+            let snappedX = round(visible.midX - frame.width / 2)
+            if abs(frame.origin.x - snappedX) > 0.5 {
+                frame.origin.x = snappedX
+                didSnap = true
+            }
+            if !wasSnappedCenterX { shouldHaptic = true }
+            wasSnappedCenterX = true
+        } else {
+            wasSnappedCenterX = false
+        }
+
+        if nearCenterY {
+            let snappedY = round(visible.midY - frame.height / 2)
+            if abs(frame.origin.y - snappedY) > 0.5 {
+                frame.origin.y = snappedY
+                didSnap = true
+            }
+            if !wasSnappedCenterY { shouldHaptic = true }
+            wasSnappedCenterY = true
+        } else {
+            wasSnappedCenterY = false
+        }
+
+        if didSnap {
+            isSnappingWindowCenter = true
+            window.setFrameOrigin(frame.origin)
+            isSnappingWindowCenter = false
+        }
+        if shouldHaptic {
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+        }
+        customWindowedFrame = window.frame
     }
     
     func windowDidResignKey(_ notification: Notification) { autoHideIfNeeded() }
