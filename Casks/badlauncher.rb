@@ -1,6 +1,6 @@
 cask "badlauncher" do
   version "2.4.3"
-  sha256 "ed04edf82cce88bc1c47b32e675a15ec54c1ff79c053d8d4d2da787a98a78ed8"
+  sha256 "a5ab79dba3127ed91e54171c4b9fd05e0df39084d45aa75fbd2ac47182e8edfb"
 
   url "https://github.com/AncientKira21/BadLauncher/releases/download/#{version}/BadLauncher-#{version}.pkg"
   name "BadLauncher"

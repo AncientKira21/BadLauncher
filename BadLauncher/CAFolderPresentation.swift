@@ -44,7 +44,9 @@ final class CAFolderBackdropView: NSView {
         if let pivotInWindow { depthPivotInWindow = pivotInWindow }
         let initial = (layer.presentation() ?? layer).sublayerTransform
         let initialOpacity = (layer.presentation() ?? layer).opacity
-        let scale: CGFloat = recessed ? 1.08 : 1
+        // Zoom surrounding icons in (1.0 -> 1.08) + fade out on folder open,
+        // and zoom back out (1.08 -> 1.0) + fade back in on folder close — matching Launchpad open/close.
+        let scale: CGFloat = recessed ? 1.08 : 1.0
         let targetOpacity: Float = recessed ? 0.0 : 1.0
         let pivot = CGPoint(x: bounds.midX, y: bounds.midY)
         let anchor = CGPoint(x: bounds.minX + bounds.width * layer.anchorPoint.x,
@@ -57,10 +59,10 @@ final class CAFolderBackdropView: NSView {
         CATransaction.setDisableActions(true)
         layer.sublayerTransform = target
         layer.opacity = targetOpacity
-        if duration > 0 {
+        if motion != nil, duration > 0 {
             let timing = recessed
-                ? CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-                : CAMediaTimingFunction(controlPoints: 0.32, 0.0, 0.67, 1.0)
+                ? CAMediaTimingFunction(controlPoints: 0.32, 0.0, 0.67, 1.0)
+                : CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
             let zoom = CABasicAnimation(keyPath: "sublayerTransform")
             zoom.fromValue = NSValue(caTransform3D: initial)
             zoom.toValue = NSValue(caTransform3D: target)
@@ -71,7 +73,7 @@ final class CAFolderBackdropView: NSView {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = initialOpacity
             fade.toValue = targetOpacity
-            fade.duration = duration
+            fade.duration = max(0.14, duration * 0.85)
             fade.timingFunction = timing
             layer.add(fade, forKey: "folderPresentation.depthOpacity")
         } else {
@@ -565,76 +567,35 @@ final class CAFolderPresentationHost: NSView {
               let hosting, let glass else { return }
         let iconsReady = grid.prepareFolderPresentation(from: source)
         guard iconsReady || allowUnreadyIcons else { return }
-        let animated = motionEnabled
-        duration = animated ? 0.24 : 0
-        motion = nil
+        let animated = motionEnabled && source != nil
+        let start = reopeningGlassFrame != nil ? presentedGlassFrame
+            : source.map { convert($0.plateRectInWindow, from: nil) } ?? panelRect
+        let nextMotion = animated ? makeMotion(from: start, opening: true) : nil
+        motion = nextMotion
+        duration = nextMotion?.duration ?? 0
         phase = .opening
         preparationTimeout?.cancel(); preparationTimeout = nil
         beginTransitionCompletion { $0.finishOpening() }
         hosting.clipsToBounds = false
         hosting.layer?.cornerRadius = 0
         hosting.layer?.masksToBounds = false
-        layoutGlass()
-        grid.finishFolderPresentation()
-        controller?.backdrop?.setFolderDepth(true, duration: duration)
+        if controller?.grid?.folderGlassHandoff == nil { glass.alphaValue = 1 }
+        let pivot = source.map { CGPoint(x: $0.plateRectInWindow.midX, y: $0.plateRectInWindow.midY) }
+        controller?.backdrop?.setFolderDepth(animated, duration: duration, pivotInWindow: pivot, motion: nextMotion)
         if controller?.grid?.presentedFolderID != folderID {
             controller?.grid?.setPresentedFolderID(folderID)
         }
-        reopeningGlassFrame = nil
+        grid.animateFolderPresentation(from: source, opening: true, duration: duration,
+                                       in: ensureAnimationStage(), motion: nextMotion)
         if animated {
-            animateFolderZoom(opening: true, duration: duration)
-        } else {
-            glass.alphaValue = 1
-            hosting.alphaValue = 1
-        }
+            animateGlass(from: start, to: glassCardRect)
+            animateMaterialHandoff(opening: true)
+        } else { layoutGlass() }
+        reopeningGlassFrame = nil
+        if animated { animateChrome(opening: true) }
+        else { hosting.alphaValue = 1 }
         CATransaction.commit()
         if !animated { finishOpening() }
-    }
-
-    private func animateFolderZoom(opening: Bool, duration: TimeInterval) {
-        let timing = opening
-            ? CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-            : CAMediaTimingFunction(controlPoints: 0.32, 0.0, 0.67, 1.0)
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        let zoomedScale: CGFloat = 0.92
-        func scaleTransform(_ s: CGFloat, in layer: CALayer) -> CATransform3D {
-            let anchor = CGPoint(x: layer.bounds.minX + layer.bounds.width * layer.anchorPoint.x,
-                                 y: layer.bounds.minY + layer.bounds.height * layer.anchorPoint.y)
-            var t = CATransform3DMakeScale(s, s, 1)
-            t.m41 = (center.x - anchor.x) * (1 - s)
-            t.m42 = (center.y - anchor.y) * (1 - s)
-            return t
-        }
-
-        let targetAlpha: CGFloat = opening ? 1 : 0
-        let fromAlpha: Float = opening ? 0 : 1
-        let toAlpha: Float = opening ? 1 : 0
-
-        for view in [glassContainer, hosting].compactMap({ $0 }) {
-            guard let layer = view.layer else { continue }
-            let fromT = opening ? scaleTransform(zoomedScale, in: layer) : (layer.presentation()?.sublayerTransform ?? CATransform3DIdentity)
-            let toT = opening ? CATransform3DIdentity : scaleTransform(zoomedScale, in: layer)
-
-            layer.removeAnimation(forKey: "folderPresentation.zoom")
-            layer.removeAnimation(forKey: "folderPresentation.zoomOpacity")
-            layer.sublayerTransform = toT
-            view.alphaValue = targetAlpha
-
-            let zoom = CABasicAnimation(keyPath: "sublayerTransform")
-            zoom.fromValue = NSValue(caTransform3D: fromT)
-            zoom.toValue = NSValue(caTransform3D: toT)
-            zoom.duration = duration
-            zoom.timingFunction = timing
-            layer.add(zoom, forKey: "folderPresentation.zoom")
-
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = fromAlpha
-            fade.toValue = toAlpha
-            fade.duration = duration
-            fade.timingFunction = timing
-            layer.add(fade, forKey: "folderPresentation.zoomOpacity")
-        }
-        glass?.alphaValue = 1
     }
 
     private func animateGlass(from start: CGRect, to end: CGRect) {
@@ -721,9 +682,6 @@ final class CAFolderPresentationHost: NSView {
         phase = .open
         motion = nil
         hosting?.layer?.removeAnimation(forKey: "folderPresentation.chrome")
-        hosting?.layer?.removeAnimation(forKey: "folderPresentation.zoom")
-        hosting?.layer?.removeAnimation(forKey: "folderPresentation.zoomOpacity")
-        hosting?.layer?.sublayerTransform = CATransform3DIdentity
         hosting?.alphaValue = 1
         hosting?.clipsToBounds = false
         hosting?.layer?.cornerRadius = 0
@@ -731,14 +689,11 @@ final class CAFolderPresentationHost: NSView {
         glass?.alphaValue = 1
         glass?.layer?.removeAnimation(forKey: "folderPresentation.material")
         glassContainer?.layer?.removeAnimation(forKey: "folderPresentation.glass")
-        glassContainer?.layer?.removeAnimation(forKey: "folderPresentation.zoom")
-        glassContainer?.layer?.removeAnimation(forKey: "folderPresentation.zoomOpacity")
         glassContainer?.layer?.sublayerTransform = CATransform3DIdentity
-        glassContainer?.alphaValue = 1
         layoutGlass()
         revealShadowAfterOpening()
         state?.allowsInteraction = true
-        controller?.backdrop?.setFolderDepth(true, duration: 0)
+        controller?.backdrop?.setFolderDepth(duration > 0 && source != nil, duration: 0)
         state?.grid?.finishFolderPresentation()
         state?.grid?.playInitialRevealFeedbackIfReady()
         animationStage?.removeFromSuperview(); animationStage = nil
@@ -796,16 +751,27 @@ final class CAFolderPresentationHost: NSView {
 
     private func close() {
         guard phase != .closed, phase != .closing else { return }
-        guard phase != .preparing, motionEnabled, window?.isVisible == true else { dismissImmediately(); return }
-        duration = 0.22
-        motion = nil
+        guard phase != .preparing, motionEnabled, window?.isVisible == true,
+              let id = folderID, let destination = controller?.grid?.folderOpeningSource(id: id, atRest: true),
+              let grid = state?.grid else { dismissImmediately(); return }
+        let start = presentedGlassFrame
+        let end = convert(destination.plateRectInWindow, from: nil)
+        source = destination
+        let nextMotion = makeMotion(from: start, opening: false)
+        motion = nextMotion
+        duration = nextMotion.duration
         phase = .closing
         state?.allowsInteraction = false
         completion?.cancel()
         preparationTimeout?.cancel(); preparationTimeout = nil
+        source = destination
         beginTransitionCompletion { $0.dismissImmediately() }
-        controller?.backdrop?.setFolderDepth(false, duration: duration)
-        animateFolderZoom(opening: false, duration: duration)
+        controller?.backdrop?.setFolderDepth(false, duration: duration, motion: nextMotion)
+        grid.animateFolderPresentation(from: destination, opening: false, duration: duration,
+                                       in: ensureAnimationStage(), motion: nextMotion)
+        animateChrome(opening: false)
+        animateGlass(from: start, to: end)
+        animateMaterialHandoff(opening: false)
         CATransaction.commit()
     }
 
