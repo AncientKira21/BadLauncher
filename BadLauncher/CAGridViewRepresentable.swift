@@ -38,6 +38,7 @@ struct CAGridViewRepresentable: NSViewRepresentable {
         // Initialize configuration
         view.columns = appStore.gridColumnsPerPage
         view.rows = appStore.gridRowsPerPage
+        view.folderAppearanceIsDark = appStore.effectiveAppearancePreference.isResolvedDark
         view.iconSize = iconSize
         view.columnSpacing = columnSpacing
         view.rowSpacing = rowSpacing
@@ -263,6 +264,7 @@ struct CAGridViewRepresentable: NSViewRepresentable {
         nsView.allowsItemDragging = allowsItemDragging
         nsView.hiddenResultAppPaths = hiddenResultAppPaths
         nsView.isJiggling = appStore.isOptionJiggling
+        nsView.folderAppearanceIsDark = appStore.effectiveAppearancePreference.isResolvedDark
         let storeRef = appStore
         nsView.onEmptyAreaClicked = { [weak storeRef] in
             if let onEmptyAreaClicked {

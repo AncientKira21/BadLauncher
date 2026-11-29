@@ -61,5 +61,6 @@ extension CAGridView {
                      handoffContainer: handoffContainer, handoff: folderGlassHandoff,
                      geometryChanged: geometryChanged
                         || CACurrentMediaTime() < folderGlassAnimationDeadline)
+        overlay.setFolderAppearance(isDark: folderAppearanceIsDark)
     }
 }

@@ -221,6 +221,21 @@ final class CAGridView: NSView, CALayerDelegate, NSDraggingSource {
     }
     var folderGlassOverlay: FolderGlassOverlay?
     var folderGlassAnimationDeadline: CFTimeInterval = 0
+    var folderAppearanceIsDark: Bool = true {
+        didSet {
+            guard folderAppearanceIsDark != oldValue else { return }
+            folderGlassOverlay?.setFolderAppearance(isDark: folderAppearanceIsDark)
+            let style = currentFolderGlassStyle()
+            for page in iconLayers {
+                for container in page {
+                    if let glassLayer = container.sublayers?.first(where: { $0.name == "glass" }) {
+                        glassLayer.backgroundColor = style.background.cgColor
+                        glassLayer.borderColor = style.border.cgColor
+                    }
+                }
+            }
+        }
+    }
     var folderCreationHighlight: FolderCreationHighlight?
     var retiringFolderCreationHighlight: FolderCreationHighlight?
 

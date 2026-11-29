@@ -88,6 +88,22 @@ final class FolderGlassOverlay: NSView {
     private var entries: [ObjectIdentifier: Entry] = [:]
     // At most the active target and one outgoing creation preview.
     private var creationEntries: [Entry] = []
+    private var isDarkAppearance: Bool = true
+
+    func setFolderAppearance(isDark: Bool) {
+        isDarkAppearance = isDark
+        let nsApp = NSAppearance(named: isDark ? .darkAqua : .aqua)
+        appearance = nsApp
+        let tint = isDark ? NSColor(white: 0.08, alpha: 0.28) : NSColor(white: 1.0, alpha: 0.28)
+        for entry in entries.values {
+            entry.glass.appearance = nsApp
+            entry.glass.tintColor = tint
+        }
+        for entry in creationEntries {
+            entry.glass.appearance = nsApp
+            entry.glass.tintColor = tint
+        }
+    }
     private var isJiggling = false
 
     func setJiggling(_ enabled: Bool) {

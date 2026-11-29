@@ -1254,9 +1254,16 @@ extension CAGridView {
     }
 
     func currentFolderGlassStyle() -> (background: NSColor, border: NSColor, shadowOpacity: Float, shadowRadius: CGFloat, shadowOffset: CGSize) {
-        return (NSColor(white: 0.0, alpha: 0.14),
-                NSColor(white: 1.0, alpha: 0.22),
-                0.15,
+        if folderAppearanceIsDark {
+            return (NSColor(white: 0.08, alpha: 0.34),
+                    NSColor(white: 1.0, alpha: 0.22),
+                    0.15,
+                    3,
+                    CGSize(width: 0, height: -1))
+        }
+        return (NSColor(white: 1.0, alpha: 0.40),
+                NSColor(white: 1.0, alpha: 0.58),
+                0.12,
                 3,
                 CGSize(width: 0, height: -1))
     }

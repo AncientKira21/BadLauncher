@@ -32,6 +32,16 @@ enum AppearancePreference: String, CaseIterable, Identifiable {
         }
     }
 
+    @MainActor
+    var isResolvedDark: Bool {
+        switch self {
+        case .light: return false
+        case .dark: return true
+        case .system:
+            return NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        }
+    }
+
     var localizationKey: LocalizationKey {
         switch self {
         case .system: return .appearanceModeFollowSystem
