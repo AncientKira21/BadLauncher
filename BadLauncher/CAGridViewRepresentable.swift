@@ -14,6 +14,7 @@ struct CAGridViewRepresentable: NSViewRepresentable {
     var pageSpacing: CGFloat
     var onOpenApp: ((AppInfo) -> Void)?
     var onOpenFolder: ((FolderInfo) -> Void)?
+    var onEmptyAreaClicked: (() -> Void)? = nil
     var externalDragSourceIndex: Int?
     var externalDragHoverIndex: Int?
     var selectedIndex: Int?
@@ -126,7 +127,9 @@ struct CAGridViewRepresentable: NSViewRepresentable {
         }
 
         view.onEmptyAreaClicked = { [weak storeRef] in
-            if storeRef?.effectiveClickEmptySpaceToClose ?? true {
+            if let onEmptyAreaClicked {
+                onEmptyAreaClicked()
+            } else if storeRef?.effectiveClickEmptySpaceToClose ?? true {
                 AppDelegate.shared?.hideWindow()
             }
         }
@@ -260,6 +263,14 @@ struct CAGridViewRepresentable: NSViewRepresentable {
         nsView.allowsItemDragging = allowsItemDragging
         nsView.hiddenResultAppPaths = hiddenResultAppPaths
         nsView.isJiggling = appStore.isOptionJiggling
+        let storeRef = appStore
+        nsView.onEmptyAreaClicked = { [weak storeRef] in
+            if let onEmptyAreaClicked {
+                onEmptyAreaClicked()
+            } else if storeRef?.effectiveClickEmptySpaceToClose ?? true {
+                AppDelegate.shared?.hideWindow()
+            }
+        }
 
         // 检查刷新触发器是否变化（文件夹创建/修改会触发）
         let triggerChanged = context.coordinator.lastGridRefreshTrigger != gridRefreshTrigger ||

@@ -709,13 +709,23 @@ struct LaunchpadView: View {
     }
 
     private func handleHeaderBackgroundTap() {
+        let clearFocus: () -> Void = {
+            isKeyboardNavigationActive = false
+            selectedIndex = nil
+            isSearchFieldFocused = false
+            folderPresentation.grid?.updateSelection(nil, animated: false)
+            AppDelegate.shared?.launchpadWindow?.makeFirstResponder(nil)
+        }
+
         if let grid = folderPresentation.grid,
            grid.isBatchSelectionMode || !grid.batchSelectedAppPathsOrdered.isEmpty {
             grid.disableBatchSelectionMode()
-            isKeyboardNavigationActive = false
-            selectedIndex = nil
+            clearFocus()
             return
         }
+
+        clearFocus()
+
         guard appStore.effectiveClickEmptySpaceToClose,
               !appStore.shouldShowOnboarding,
               appStore.openFolder == nil,
@@ -1186,7 +1196,7 @@ struct LaunchpadView: View {
                             if appStore.openFolder != nil {
                                 closePresentedFolder()
                             } else {
-                                AppDelegate.shared?.hideWindow()
+                                handleHeaderBackgroundTap()
                             }
                         }
                 }
@@ -1202,7 +1212,7 @@ struct LaunchpadView: View {
                             if appStore.openFolder != nil {
                                 closePresentedFolder()
                             } else {
-                                AppDelegate.shared?.hideWindow()
+                                handleHeaderBackgroundTap()
                             }
                         }
                     Spacer()
@@ -1214,7 +1224,7 @@ struct LaunchpadView: View {
                             if appStore.openFolder != nil {
                                 closePresentedFolder()
                             } else {
-                                AppDelegate.shared?.hideWindow()
+                                handleHeaderBackgroundTap()
                             }
                         }
                 }
@@ -1333,6 +1343,9 @@ struct LaunchpadView: View {
                             withAnimation(LNAnimations.springFast) {
                                 appStore.openFolder = folder
                             }
+                        },
+                        onEmptyAreaClicked: {
+                            handleHeaderBackgroundTap()
                         },
                         externalDragSourceIndex: externalDragSourceIndex,
                         externalDragHoverIndex: externalDragHoverIndex,

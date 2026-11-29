@@ -145,10 +145,64 @@ extension Notification.Name {
 }
 
 class BorderlessWindow: NSWindow {
+    var shouldAllowTopBarDrag: (() -> Bool)?
+
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown,
+           shouldAllowTopBarDrag?() == true {
+            let loc = event.locationInWindow
+            let topBarHeight: CGFloat = 56
+            let resizeMargin: CGFloat = 6
+            let trailingButtonsWidth: CGFloat = 58
+            let inTopBar = loc.y >= frame.height - topBarHeight
+                && loc.y <= frame.height - resizeMargin
+                && loc.x >= resizeMargin
+                && loc.x <= frame.width - trailingButtonsWidth
+
+            if inTopBar {
+                let isSelectingTextInActiveField: Bool = {
+                    guard let textView = firstResponder as? NSTextView,
+                          !textView.string.isEmpty else { return false }
+                    return loc.y < frame.height - 14
+                }()
+
+                if !isSelectingTextInActiveField {
+                    let startPoint = NSEvent.mouseLocation
+                    var didStartWindowDrag = false
+                    var bufferedUpEvent: NSEvent?
+
+                    while let next = nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+                        if next.type == .leftMouseUp {
+                            bufferedUpEvent = next
+                            break
+                        }
+                        let current = NSEvent.mouseLocation
+                        if hypot(current.x - startPoint.x, current.y - startPoint.y) >= 4 {
+                            didStartWindowDrag = true
+                            performDrag(with: event)
+                            break
+                        }
+                    }
+
+                    if didStartWindowDrag {
+                        return
+                    }
+
+                    super.sendEvent(event)
+                    if let up = bufferedUpEvent {
+                        super.sendEvent(up)
+                    }
+                    return
+                }
+            }
+        }
+        super.sendEvent(event)
     }
 }
 
@@ -1521,7 +1575,15 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         guard let screen = NSScreen.main else { return }
         let rect = calculateContentRect(for: screen)
         
-        window = BorderlessWindow(contentRect: rect, styleMask: [.borderless, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
+        let borderlessWindow = BorderlessWindow(contentRect: rect, styleMask: [.borderless, .fullSizeContentView, .resizable], backing: .buffered, defer: false)
+        borderlessWindow.shouldAllowTopBarDrag = { [weak self] in
+            guard let self else { return false }
+            return !self.appStore.isFullscreenMode
+                && self.appStore.openFolder == nil
+                && !self.appStore.isSetting
+                && !self.appStore.shouldShowOnboarding
+        }
+        window = borderlessWindow
         window?.delegate = self
         window?.isMovable = !appStore.isFullscreenMode
         window?.isMovableByWindowBackground = !appStore.isFullscreenMode
