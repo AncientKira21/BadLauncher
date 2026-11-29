@@ -1301,6 +1301,27 @@ final class AppStore: ObservableObject {
         }
     }
 
+    static let enableSiriAIKey = "enableSiriAI"
+    static let windowedCustomFrameKey = "windowedCustomFrame"
+
+    lazy var siriAI: SiriAIManager = SiriAIManager(appStore: self)
+
+    @Published var enableSiriAI: Bool = {
+        UserDefaults.standard.bool(forKey: AppStore.enableSiriAIKey)
+    }() {
+        didSet {
+            guard enableSiriAI != oldValue else { return }
+            UserDefaults.standard.set(enableSiriAI, forKey: Self.enableSiriAIKey)
+            if enableSiriAI {
+                // Default theme becomes Dark Mode when Siri AI (Beta) is enabled
+                windowedAppearancePreference = .dark
+                appearancePreference = .dark
+            } else {
+                siriAI.isChatPresented = false
+            }
+        }
+    }
+
     @Published var windowedClickEmptySpaceToClose: Bool = {
         if UserDefaults.standard.object(forKey: "windowedClickEmptySpaceToClose") == nil { return false }
         return UserDefaults.standard.bool(forKey: "windowedClickEmptySpaceToClose")
@@ -5418,6 +5439,10 @@ final class AppStore: ObservableObject {
             Self.searchBarStyleKey,
             Self.keepLaunchpadVisibleDuringPromptsKey,
             Self.clickEmptySpaceToCloseKey,
+            "windowedClickEmptySpaceToClose",
+            "windowedAppearancePreference",
+            Self.enableSiriAIKey,
+            Self.windowedCustomFrameKey,
             Self.returnToMainPageDelayKey,
             Self.gridSortModeKey,
             Self.wallpaperBlurIntensityKey,

@@ -159,7 +159,7 @@ class BorderlessWindow: NSWindow {
             let loc = event.locationInWindow
             let topBarHeight: CGFloat = 56
             let resizeMargin: CGFloat = 6
-            let trailingButtonsWidth: CGFloat = 58
+            let trailingButtonsWidth: CGFloat = 92
             let inTopBar = loc.y >= frame.height - topBarHeight
                 && loc.y <= frame.height - resizeMargin
                 && loc.x >= resizeMargin
@@ -1848,10 +1848,78 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         contentView.layer?.masksToBounds = true
     }
     
-    private var customWindowedFrame: NSRect? = nil
+    private var customWindowedFrame: NSRect? {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: AppStore.windowedCustomFrameKey),
+                  !raw.isEmpty else { return nil }
+            let rect = NSRectFromString(raw)
+            return rect.width > 0 && rect.height > 0 ? rect : nil
+        }
+        set {
+            if let rect = newValue, rect.width > 0, rect.height > 0 {
+                UserDefaults.standard.set(NSStringFromRect(rect), forKey: AppStore.windowedCustomFrameKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: AppStore.windowedCustomFrameKey)
+            }
+        }
+    }
     private var isSnappingWindowCenter = false
     private var wasSnappedCenterX = false
     private var wasSnappedCenterY = false
+    private lazy var siriFieldEditor: SiriGlowingFieldEditor = {
+        let editor = SiriGlowingFieldEditor()
+        editor.isFieldEditor = true
+        return editor
+    }()
+
+    func windowWillReturnFieldEditor(_ sender: NSWindow, to client: Any?) -> Any? {
+        guard sender === window, appStore.enableSiriAI else { return nil }
+        return siriFieldEditor
+    }
+
+    func centerWindowedWindow() {
+        guard let window else { return }
+        let screen = window.screen ?? getCurrentActiveScreen() ?? NSScreen.main!
+        let visible = screen.visibleFrame
+        var frame = appStore.isFullscreenMode ? calculateContentRect(for: screen) : window.frame
+        frame.origin = NSPoint(
+            x: round(visible.midX - frame.width / 2),
+            y: round(visible.midY - frame.height / 2)
+        )
+        customWindowedFrame = frame
+        if !appStore.isFullscreenMode {
+            isSnappingWindowCenter = true
+            window.setFrame(frame, display: true, animate: true)
+            isSnappingWindowCenter = false
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .default)
+        }
+    }
+
+    func resetWindowedWindowSize() {
+        guard let window else { return }
+        let screen = window.screen ?? getCurrentActiveScreen() ?? NSScreen.main!
+        let defaultRect = CompactWindowLayout.frame(
+            in: screen.visibleFrame,
+            minimum: minimumContentSize,
+            maximumWidth: appStore.compactWindowMaxWidth,
+            maximumHeight: appStore.compactWindowMaxHeight
+        )
+        var target = defaultRect
+        if !appStore.isFullscreenMode {
+            // Preserve current center point while resetting to default size (clamped to screen)
+            let current = window.frame
+            let vis = screen.visibleFrame
+            let x = max(vis.minX, min(round(current.midX - defaultRect.width / 2), vis.maxX - defaultRect.width))
+            let y = max(vis.minY, min(round(current.midY - defaultRect.height / 2), vis.maxY - defaultRect.height))
+            target = NSRect(x: x, y: y, width: defaultRect.width, height: defaultRect.height)
+            customWindowedFrame = target
+            isSnappingWindowCenter = true
+            window.setFrame(target, display: true, animate: true)
+            isSnappingWindowCenter = false
+        } else {
+            customWindowedFrame = nil
+        }
+    }
 
     private func calculateContentRect(for screen: NSScreen) -> NSRect {
         let defaultRect = CompactWindowLayout.frame(in: screen.visibleFrame, minimum: minimumContentSize,
@@ -1967,6 +2035,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
 
         let finalize: () -> Void = {
             self.windowIsVisible = false
+            self.appStore.siriAI.isChatPresented = false
             self.updateSystemUIVisibility()
             window.orderOut(nil)
             window.alphaValue = 1

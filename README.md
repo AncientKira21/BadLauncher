@@ -260,3 +260,4 @@ As Apple moves away from customizable interfaces, BadLauncher represents a push 
 - Antigravity
 
 - Experimental gesture support is built on [OpenMultitouchSupport](https://github.com/Kyome22/OpenMultitouchSupport) and the fork by [KrishKrosh](https://github.com/KrishKrosh/OpenMultitouchSupport).❤️
+- Siri AI (Beta) animated glow visuals are inspired by [IntelligenceGlow](https://github.com/Livsy90/IntelligenceGlow) by Livsy90 and [AppleIntelligenceGlowEffect](https://github.com/jacobamobin/AppleIntelligenceGlowEffect) by jacobamobin, powered on-device by Apple's `FoundationModels` framework. ✨

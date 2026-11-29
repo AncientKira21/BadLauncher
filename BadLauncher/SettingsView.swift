@@ -2833,6 +2833,8 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
             infoCard
 
+            openSourceCreditsCard
+
             HStack(spacing: 12) {
                 glassButton(title: appStore.localized(.aboutProjectLink), systemImage: "arrow.up.right.square") {
                     openExternalLink("https://github.com/AncientKira21/BadLauncher")
@@ -2865,6 +2867,71 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
         } else if !NSWorkspace.shared.open(url) {
             NSSound.beep()
         }
+    }
+
+    private var openSourceCreditsCard: some View {
+        let cardFill = colorScheme == .light ? Color.white : Color.white.opacity(0.05)
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Open-Source Credits")
+                .font(.headline.weight(.semibold))
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("IntelligenceGlow (Livsy90)")
+                        .font(.subheadline.weight(.medium))
+                    Text("Apple Intelligence animated glow effect inspiration")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("GitHub") {
+                    openExternalLink("https://github.com/Livsy90/IntelligenceGlow")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+            Divider()
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("AppleIntelligenceGlowEffect (jacobamobin)")
+                        .font(.subheadline.weight(.medium))
+                    Text("SwiftUI Apple Intelligence glow palette and layered blur design")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("GitHub") {
+                    openExternalLink("https://github.com/jacobamobin/AppleIntelligenceGlowEffect")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+            }
+
+            Divider()
+
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Apple FoundationModels")
+                        .font(.subheadline.weight(.medium))
+                    Text("On-device Apple Intelligence language model & tool calling")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(cardFill)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
     }
 
     @ViewBuilder
@@ -3496,6 +3563,9 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
             behaviorAndDockCard
                 .padding(.top, -10)
 
+            siriAIBetaCard
+                .padding(.top, -10)
+
             dataManagementCard
                 .padding(.top, -10)
 
@@ -3504,6 +3574,56 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                 .foregroundStyle(.secondary)
                 .padding(.top, -15)
         }
+    }
+
+    private var siriAIBetaCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                SiriOrbIcon(size: 22, isActive: appStore.enableSiriAI)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text("Siri AI")
+                            .font(.headline)
+                        Text("BETA")
+                            .font(.system(size: 10, weight: .bold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(Color.accentColor.opacity(0.18)))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    Text("Adds \"Search or Ask\" with a glowing cursor, Dark Mode default, and inline Siri AI chat to open and manage apps.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Toggle("", isOn: $appStore.enableSiriAI)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+            }
+
+            if appStore.enableSiriAI {
+                Divider()
+                HStack(spacing: 8) {
+                    Image(systemName: appStore.siriAI.isOnDeviceIntelligenceAvailable ? "checkmark.seal.fill" : "cpu")
+                        .foregroundStyle(appStore.siriAI.isOnDeviceIntelligenceAvailable ? .green : .secondary)
+                    Text(appStore.siriAI.availabilityLabel)
+                        .font(.footnote.weight(.medium))
+                    Spacer()
+                    Text("Press Return in \"Search or Ask\" or click the Siri button to chat.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(colorScheme == .light ? Color.white : Color.white.opacity(0.05))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .stroke(Color.primary.opacity(0.08), lineWidth: 1)
+        )
     }
 
     private var behaviorAndDockCard: some View {
@@ -5764,6 +5884,20 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                         .toggleStyle(.switch)
                 }
                 .help(appStore.localized(.windowShadowHint))
+
+                HStack(spacing: 10) {
+                    Text("Window Position & Size")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Go back to Center") {
+                        AppDelegate.shared?.centerWindowedWindow()
+                    }
+                    .buttonStyle(.bordered)
+                    Button("Reset Size") {
+                        AppDelegate.shared?.resetWindowedWindowSize()
+                    }
+                    .buttonStyle(.bordered)
+                }
             }
 
             HStack {

@@ -135,6 +135,7 @@ private extension View {
 struct LaunchpadView: View {
     @ObservedObject var appStore: AppStore
     @ObservedObject private var searchEngine: LaunchpadSearchEngine
+    @ObservedObject private var siriAI: SiriAIManager
     @StateObject private var backgroundImageController = BackgroundImageController()
     @Environment(\.colorScheme) private var colorScheme
     @State private var keyMonitor: Any?
@@ -214,6 +215,7 @@ struct LaunchpadView: View {
     init(appStore: AppStore) {
         _appStore = ObservedObject(wrappedValue: appStore)
         _searchEngine = ObservedObject(wrappedValue: appStore.searchEngine)
+        _siriAI = ObservedObject(wrappedValue: appStore.siriAI)
         _displayedGridRefreshID = State(initialValue: appStore.gridRefreshTrigger)
     }
 
@@ -609,6 +611,30 @@ struct LaunchpadView: View {
             launchpadBackdropLayer
 
             launchpadStyledContent
+
+            if appStore.enableSiriAI && siriAI.isChatPresented && !appStore.isSetting && !appStore.shouldShowOnboarding {
+                ZStack {
+                    Color.black.opacity(config.isFullscreen ? 0.32 : 0.16)
+                        .ignoresSafeArea()
+                        .onTapGesture {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                siriAI.isChatPresented = false
+                            }
+                        }
+
+                    SiriAIChatPanel(
+                        siriAI: siriAI,
+                        isFullscreen: config.isFullscreen,
+                        onClose: {
+                            withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                siriAI.isChatPresented = false
+                            }
+                        }
+                    )
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                }
+                .zIndex(250)
+            }
         }
         .ignoresSafeArea()
         .overlay(launchpadInteractionOverlay)
@@ -765,9 +791,30 @@ struct LaunchpadView: View {
                             .font(.system(size: 17, weight: .medium))
                             .foregroundStyle(Color.primary.opacity(0.55))
 
-                        TextField("Search Applications", text: $appStore.searchText)
+                        TextField(appStore.enableSiriAI ? "Search or Ask" : "Search Applications", text: $appStore.searchText)
                             .font(.system(size: 17.5, weight: .regular))
                             .textFieldStyle(.plain)
+
+                        if appStore.enableSiriAI {
+                            Button {
+                                let query = appStore.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !query.isEmpty {
+                                    appStore.clearSearch()
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                        siriAI.send(query)
+                                    }
+                                } else {
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                        siriAI.isChatPresented.toggle()
+                                    }
+                                }
+                            } label: {
+                                SiriOrbIcon(size: 20, isActive: siriAI.isThinking || isSearchFieldFocused)
+                                    .frame(width: 24, height: 24)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Ask Siri AI")
+                        }
 
                         if !appStore.searchText.isEmpty {
                             Button {
@@ -826,7 +873,7 @@ struct LaunchpadView: View {
                                 Image(systemName: "magnifyingglass")
                                     .font(.system(size: isClassicRect ? 12.5 : 13.5, weight: .medium))
                                     .matchedGeometryEffect(id: "searchMagnifier", in: searchIconNamespace)
-                                Text(appStore.localized(.searchPlaceholder))
+                                Text(appStore.enableSiriAI ? "Search or Ask" : appStore.localized(.searchPlaceholder))
                                     .font(.system(size: isClassicRect ? 13 : 13.5, weight: .regular))
                                     .transition(.opacity)
                             }
@@ -846,6 +893,27 @@ struct LaunchpadView: View {
                                 .font(.system(size: isClassicRect ? 13 : 13.5, weight: .regular))
                                 .textFieldStyle(.plain)
                                 .opacity(isSearching ? 1 : 0.01)
+
+                            if appStore.enableSiriAI {
+                                Button {
+                                    let query = appStore.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                    if !query.isEmpty {
+                                        appStore.clearSearch()
+                                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                            siriAI.send(query)
+                                        }
+                                    } else {
+                                        withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                            siriAI.isChatPresented.toggle()
+                                        }
+                                    }
+                                } label: {
+                                    SiriOrbIcon(size: 16, isActive: siriAI.isThinking || isSearchFieldFocused)
+                                        .frame(width: 18, height: 18)
+                                }
+                                .buttonStyle(.plain)
+                                .help("Ask Siri AI")
+                            }
 
                             if !appStore.searchText.isEmpty {
                                 Button {
@@ -898,9 +966,30 @@ struct LaunchpadView: View {
                             .font(.system(size: 13.5, weight: .medium))
                             .foregroundStyle(controlForeground)
 
-                        TextField("Search Applications", text: $appStore.searchText)
+                        TextField(appStore.enableSiriAI ? "Search or Ask" : "Search Applications", text: $appStore.searchText)
                             .font(.system(size: 13.5, weight: .regular))
                             .textFieldStyle(.plain)
+
+                        if appStore.enableSiriAI {
+                            Button {
+                                let query = appStore.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !query.isEmpty {
+                                    appStore.clearSearch()
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                        siriAI.send(query)
+                                    }
+                                } else {
+                                    withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                                        siriAI.isChatPresented.toggle()
+                                    }
+                                }
+                            } label: {
+                                SiriOrbIcon(size: 16, isActive: siriAI.isThinking || isSearchFieldFocused)
+                                    .frame(width: 18, height: 18)
+                            }
+                            .buttonStyle(.plain)
+                            .help("Ask Siri AI")
+                        }
 
                         if !appStore.searchText.isEmpty {
                             Button {
@@ -3043,6 +3132,16 @@ extension LaunchpadView {
         // The CA grid tracks its own drags; draggingItem only covers the classic grid.
         let isItemDragActive = draggingItem != nil || folderPresentation.grid?.isItemDragInProgress == true
 
+        if appStore.enableSiriAI && siriAI.isChatPresented {
+            if code == 53 {
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    siriAI.isChatPresented = false
+                }
+                return nil
+            }
+            return event
+        }
+
         // Esc closes the launcher. When a search found nothing, the first Esc
         // clears it instead, and the next one closes.
         if code == 53, !isItemDragActive {
@@ -3058,6 +3157,19 @@ extension LaunchpadView {
             }
             AppDelegate.shared?.hideWindow()
             return nil
+        }
+
+        // Siri AI: pressing Return in "Search or Ask" sends AI prompts or zero-match queries to Siri AI
+        if code == 36, appStore.enableSiriAI, isSearchFieldFocused, !isItemDragActive {
+            if isIMEComposing() { return event }
+            let trimmed = appStore.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty && (filteredItems.isEmpty || SiriAIManager.looksLikeAIPrompt(trimmed)) {
+                appStore.clearSearch()
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.86)) {
+                    siriAI.send(trimmed)
+                }
+                return nil
+            }
         }
 
         guard !filteredItems.isEmpty else { return event }
