@@ -44,7 +44,7 @@ final class SiriAIManager: ObservableObject {
         self.appStore = appStore
     }
 
-    var isOnDeviceIntelligenceAvailable: Bool {
+    static var isSystemModelAvailable: Bool {
         #if canImport(FoundationModels)
         if case .available = SystemLanguageModel.default.availability {
             return true
@@ -53,8 +53,31 @@ final class SiriAIManager: ObservableObject {
         return false
     }
 
+    var isOnDeviceIntelligenceAvailable: Bool {
+        Self.isSystemModelAvailable
+    }
+
+    var unavailabilityReason: String? {
+        #if canImport(FoundationModels)
+        switch SystemLanguageModel.default.availability {
+        case .available:
+            return nil
+        case .unavailable(.deviceNotEligible):
+            return "Apple Intelligence is not supported on this Mac."
+        case .unavailable(.appleIntelligenceNotEnabled):
+            return "Enable Apple Intelligence in System Settings to use Siri AI."
+        case .unavailable(.modelNotReady):
+            return "Apple Intelligence model is not installed yet or is still downloading."
+        case .unavailable:
+            return "Apple Intelligence is currently unavailable on this Mac."
+        }
+        #else
+        return "Apple Intelligence is not available on this macOS version."
+        #endif
+    }
+
     var availabilityLabel: String {
-        isOnDeviceIntelligenceAvailable ? "Apple Intelligence Ready" : "Local Assistant Mode"
+        isOnDeviceIntelligenceAvailable ? "Apple Intelligence Ready" : "Apple Intelligence Not Installed"
     }
 
     static func looksLikeAIPrompt(_ rawText: String) -> Bool {
@@ -141,11 +164,11 @@ final class SiriAIManager: ObservableObject {
             }
             #endif
 
-            // Fallback when Apple Intelligence on-device model is unavailable
+            // Apple Intelligence model is required
             self.updateMessage(
                 id: assistantMessageID,
-                text: "Apple Intelligence on-device model is not currently enabled on this Mac. You can still ask me to open apps (\"open Safari\"), create folders (\"create folder Dev with Xcode, Terminal\"), hide or unhide apps, list folders, switch Dark/Light or Windowed/Fullscreen mode, or open Settings.",
-                actionBadge: "Local Assistant"
+                text: self.unavailabilityReason ?? "Apple Intelligence is not installed or enabled on this Mac.",
+                actionBadge: nil
             )
         }
     }

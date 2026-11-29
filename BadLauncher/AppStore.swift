@@ -1307,9 +1307,13 @@ final class AppStore: ObservableObject {
     lazy var siriAI: SiriAIManager = SiriAIManager(appStore: self)
 
     @Published var enableSiriAI: Bool = {
-        UserDefaults.standard.bool(forKey: AppStore.enableSiriAIKey)
+        SiriAIManager.isSystemModelAvailable && UserDefaults.standard.bool(forKey: AppStore.enableSiriAIKey)
     }() {
         didSet {
+            if enableSiriAI && !SiriAIManager.isSystemModelAvailable {
+                enableSiriAI = false
+                return
+            }
             guard enableSiriAI != oldValue else { return }
             UserDefaults.standard.set(enableSiriAI, forKey: Self.enableSiriAIKey)
             if enableSiriAI {

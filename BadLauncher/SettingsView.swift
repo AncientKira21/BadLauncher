@@ -3577,9 +3577,11 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     }
 
     private var siriAIBetaCard: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let isAvailable = appStore.siriAI.isOnDeviceIntelligenceAvailable
+        return VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 12) {
-                SiriOrbIcon(size: 22, isActive: appStore.enableSiriAI)
+                SiriOrbIcon(size: 22, isActive: isAvailable && appStore.enableSiriAI)
+                    .opacity(isAvailable ? 1.0 : 0.4)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text("Siri AI")
@@ -3588,24 +3590,35 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                             .font(.system(size: 10, weight: .bold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1.5)
-                            .background(Capsule().fill(Color.accentColor.opacity(0.18)))
-                            .foregroundStyle(Color.accentColor)
+                            .background(Capsule().fill(Color.accentColor.opacity(isAvailable ? 0.18 : 0.08)))
+                            .foregroundStyle(isAvailable ? Color.accentColor : Color.secondary)
                     }
                     Text("Adds \"Search or Ask\" with a glowing cursor, Dark Mode default, and inline Siri AI chat to open and manage apps.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                .opacity(isAvailable ? 1.0 : 0.6)
                 Spacer()
                 Toggle("", isOn: $appStore.enableSiriAI)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .disabled(!isAvailable)
             }
 
-            if appStore.enableSiriAI {
+            if !isAvailable, let reason = appStore.siriAI.unavailabilityReason {
                 Divider()
                 HStack(spacing: 8) {
-                    Image(systemName: appStore.siriAI.isOnDeviceIntelligenceAvailable ? "checkmark.seal.fill" : "cpu")
-                        .foregroundStyle(appStore.siriAI.isOnDeviceIntelligenceAvailable ? .green : .secondary)
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.secondary)
+                    Text(reason)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            } else if appStore.enableSiriAI {
+                Divider()
+                HStack(spacing: 8) {
+                    Image(systemName: "checkmark.seal.fill")
+                        .foregroundStyle(.green)
                     Text(appStore.siriAI.availabilityLabel)
                         .font(.footnote.weight(.medium))
                     Spacer()
