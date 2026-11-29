@@ -240,7 +240,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
         bindGestureWakeRecovery()
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
-            self.applyAppearancePreference(self.appStore.appearancePreference)
+            self.applyAppearancePreference(self.appStore.effectiveAppearancePreference)
             self.updateSystemUIVisibility()
         }
 
@@ -1552,11 +1552,12 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
     }
 
     private func bindAppearancePreference() {
-        appStore.$appearancePreference
+        Publishers.CombineLatest3(appStore.$isFullscreenMode, appStore.$appearancePreference, appStore.$windowedAppearancePreference)
             .receive(on: RunLoop.main)
-            .sink { [weak self] preference in
+            .sink { [weak self] isFullscreen, fullPref, winPref in
+                let effective = isFullscreen ? fullPref : winPref
                 DispatchQueue.main.async {
-                    self?.applyAppearancePreference(preference)
+                    self?.applyAppearancePreference(effective)
                 }
             }
             .store(in: &cancellables)

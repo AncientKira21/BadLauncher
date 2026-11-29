@@ -4228,9 +4228,9 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
     }
 
     private func appearanceOptionCard(title: String, imageName: String, mode: AppearancePreference) -> some View {
-        let isSelected = appStore.appearancePreference == mode
+        let isSelected = appStore.effectiveAppearancePreference == mode
         return Button {
-            appStore.appearancePreference = mode
+            appStore.effectiveAppearancePreference = mode
         } label: {
             VStack(spacing: 2) {
                 Image(imageName)

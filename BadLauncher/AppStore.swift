@@ -2368,6 +2368,30 @@ final class AppStore: ObservableObject {
         }
     }
 
+    @Published var windowedAppearancePreference: AppearancePreference = {
+        if let raw = UserDefaults.standard.string(forKey: "windowedAppearancePreference"),
+           let pref = AppearancePreference(rawValue: raw) {
+            return pref
+        }
+        return .light
+    }() {
+        didSet {
+            guard oldValue != windowedAppearancePreference else { return }
+            UserDefaults.standard.set(windowedAppearancePreference.rawValue, forKey: "windowedAppearancePreference")
+        }
+    }
+
+    var effectiveAppearancePreference: AppearancePreference {
+        get { isFullscreenMode ? appearancePreference : windowedAppearancePreference }
+        set {
+            if isFullscreenMode {
+                appearancePreference = newValue
+            } else {
+                windowedAppearancePreference = newValue
+            }
+        }
+    }
+
     private static func defaultRememberSetting() -> Bool {
         if UserDefaults.standard.object(forKey: rememberPageKey) == nil { return true }
         return UserDefaults.standard.bool(forKey: rememberPageKey)

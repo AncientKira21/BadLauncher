@@ -615,23 +615,30 @@ struct LaunchpadView: View {
     }
 
     private var launchpadStyledContent: some View {
-        let cornerRadius: CGFloat = appStore.isFullscreenMode ? 0 : 28
+        let cornerRadius: CGFloat = appStore.isFullscreenMode ? 0 : 26
         return GeometryReader { geo in
             launchpadMainContent(in: geo)
         }
         .padding(appStore.isFullscreenMode ? 16 : 0)
+        .background {
+            if !appStore.isFullscreenMode {
+                WindowedGlassBackdrop(cornerRadius: cornerRadius)
+            }
+        }
         .launchpadBackgroundStyle(
-            displayedBackgroundImage != nil ? .unfiltered : effectiveBackgroundStyle,
+            appStore.isFullscreenMode
+                ? (displayedBackgroundImage != nil ? .unfiltered : effectiveBackgroundStyle)
+                : .unfiltered,
             cornerRadius: cornerRadius,
             forcedColor: appStore.developmentBackgroundOverride.color,
-            maskColor: appStore.backgroundMaskColor(for: colorScheme)
+            maskColor: appStore.isFullscreenMode ? appStore.backgroundMaskColor(for: colorScheme) : nil
         )
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
         .overlay {
             if !appStore.isFullscreenMode {
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                     .strokeBorder(
-                        Color.white.opacity(colorScheme == .dark ? 0.18 : 0.42),
+                        Color.white.opacity(colorScheme == .dark ? 0.18 : 0.55),
                         lineWidth: 0.75
                     )
                     .allowsHitTesting(false)
@@ -641,7 +648,7 @@ struct LaunchpadView: View {
 
     private var launchpadBackdropLayer: some View {
         ZStack {
-            if displayedBackgroundImage == nil {
+            if appStore.isFullscreenMode && displayedBackgroundImage == nil {
                 Color.black.opacity(backdropOpacity)
             }
             if onboardingLightFilterOpacity > 0 {
@@ -654,7 +661,8 @@ struct LaunchpadView: View {
     }
 
     private var displayedBackgroundImage: CGImage? {
-        guard appStore.backgroundImageEnabled,
+        guard appStore.isFullscreenMode,
+              appStore.backgroundImageEnabled,
               appStore.developmentBackgroundOverride.color == nil else {
             return nil
         }
@@ -4613,5 +4621,29 @@ extension LaunchpadView {
         }
         
         return result
+    }
+}
+
+private struct WindowedGlassBackdrop: NSViewRepresentable {
+    let cornerRadius: CGFloat
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.state = .active
+        view.material = .popover
+        view.wantsLayer = true
+        view.layer?.cornerRadius = cornerRadius
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.blendingMode = .behindWindow
+        nsView.state = .active
+        nsView.material = .popover
+        nsView.layer?.cornerRadius = cornerRadius
+        nsView.layer?.cornerCurve = .continuous
     }
 }
