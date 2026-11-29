@@ -42,42 +42,21 @@ final class CAFolderBackdropView: NSView {
     func setFolderDepth(_ recessed: Bool, duration: TimeInterval, pivotInWindow: CGPoint? = nil, motion: FolderPresentationMotion? = nil) {
         guard let layer else { return }
         if let pivotInWindow { depthPivotInWindow = pivotInWindow }
-        let initial = (layer.presentation() ?? layer).sublayerTransform
         let initialOpacity = (layer.presentation() ?? layer).opacity
-        // Zoom surrounding icons in (1.0 -> 1.08) + fade out on folder open,
-        // and zoom back out (1.08 -> 1.0) + fade back in on folder close — matching Launchpad open/close.
-        let scale: CGFloat = recessed ? 1.08 : 1.0
         let targetOpacity: Float = recessed ? 0.0 : 1.0
-        let pivot = CGPoint(x: bounds.midX, y: bounds.midY)
-        let anchor = CGPoint(x: bounds.minX + bounds.width * layer.anchorPoint.x,
-                             y: bounds.minY + bounds.height * layer.anchorPoint.y)
-        var target = CATransform3DMakeScale(scale, scale, 1)
-        // AppKit layer anchors are not necessarily at the view's center.
-        target.m41 = (pivot.x - anchor.x) * (1 - scale)
-        target.m42 = (pivot.y - anchor.y) * (1 - scale)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        layer.sublayerTransform = target
+        layer.removeAnimation(forKey: "folderPresentation.depth")
+        layer.sublayerTransform = CATransform3DIdentity
         layer.opacity = targetOpacity
-        if motion != nil, duration > 0 {
-            let timing = recessed
-                ? CAMediaTimingFunction(controlPoints: 0.32, 0.0, 0.67, 1.0)
-                : CAMediaTimingFunction(controlPoints: 0.22, 1.0, 0.36, 1.0)
-            let zoom = CABasicAnimation(keyPath: "sublayerTransform")
-            zoom.fromValue = NSValue(caTransform3D: initial)
-            zoom.toValue = NSValue(caTransform3D: target)
-            zoom.duration = duration
-            zoom.timingFunction = timing
-            layer.add(zoom, forKey: "folderPresentation.depth")
-
+        if motion != nil {
             let fade = CABasicAnimation(keyPath: "opacity")
             fade.fromValue = initialOpacity
             fade.toValue = targetOpacity
             fade.duration = max(0.14, duration * 0.85)
-            fade.timingFunction = timing
+            fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             layer.add(fade, forKey: "folderPresentation.depthOpacity")
         } else {
-            layer.removeAnimation(forKey: "folderPresentation.depth")
             layer.removeAnimation(forKey: "folderPresentation.depthOpacity")
         }
         CATransaction.commit()
