@@ -1277,6 +1277,27 @@ final class AppStore: ObservableObject {
         }
     }
 
+    @Published var windowedClickEmptySpaceToClose: Bool = {
+        if UserDefaults.standard.object(forKey: "windowedClickEmptySpaceToClose") == nil { return false }
+        return UserDefaults.standard.bool(forKey: "windowedClickEmptySpaceToClose")
+    }() {
+        didSet {
+            guard windowedClickEmptySpaceToClose != oldValue else { return }
+            UserDefaults.standard.set(windowedClickEmptySpaceToClose, forKey: "windowedClickEmptySpaceToClose")
+        }
+    }
+
+    var effectiveClickEmptySpaceToClose: Bool {
+        get { isFullscreenMode ? clickEmptySpaceToClose : windowedClickEmptySpaceToClose }
+        set {
+            if isFullscreenMode {
+                clickEmptySpaceToClose = newValue
+            } else {
+                windowedClickEmptySpaceToClose = newValue
+            }
+        }
+    }
+
     @Published var returnToMainPageDelay: ReturnToMainPageDelay = {
         if let raw = UserDefaults.standard.string(forKey: AppStore.returnToMainPageDelayKey),
            let mode = ReturnToMainPageDelay(rawValue: raw) {

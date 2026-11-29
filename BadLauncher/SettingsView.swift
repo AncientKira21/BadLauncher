@@ -3546,7 +3546,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
 
             Divider()
 
-            Toggle(isOn: $appStore.clickEmptySpaceToClose) {
+            Toggle(isOn: $appStore.effectiveClickEmptySpaceToClose) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Click Empty Space to Close")
                         .font(.headline)

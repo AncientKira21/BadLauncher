@@ -126,7 +126,7 @@ struct CAGridViewRepresentable: NSViewRepresentable {
         }
 
         view.onEmptyAreaClicked = { [weak storeRef] in
-            if storeRef?.clickEmptySpaceToClose ?? true {
+            if storeRef?.effectiveClickEmptySpaceToClose ?? true {
                 AppDelegate.shared?.hideWindow()
             }
         }

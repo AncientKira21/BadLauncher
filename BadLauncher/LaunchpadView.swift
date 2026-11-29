@@ -713,7 +713,7 @@ struct LaunchpadView: View {
             selectedIndex = nil
             return
         }
-        guard appStore.clickEmptySpaceToClose,
+        guard appStore.effectiveClickEmptySpaceToClose,
               !appStore.shouldShowOnboarding,
               appStore.openFolder == nil,
               !appStore.isSetting,
