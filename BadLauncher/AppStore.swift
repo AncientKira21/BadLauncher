@@ -1097,7 +1097,7 @@ final class AppStore: ObservableObject {
         defaults.set(IconLabelFontWeightOption.medium.rawValue, forKey: Self.iconLabelFontWeightKey)
         defaults.set(Self.defaultAnimationDuration, forKey: "animationDuration")
         defaults.set(true, forKey: Self.windowOpenAnimationKey)
-        defaults.set(false, forKey: Self.windowShadowEnabledKey)
+        defaults.set(true, forKey: Self.windowShadowEnabledKey)
         defaults.set(0, forKey: Self.compactWindowMaxWidthKey)
         defaults.set(0, forKey: Self.compactWindowMaxHeightKey)
         defaults.set(Self.defaultWindowAnimationDuration, forKey: Self.windowAnimationDurationKey)
@@ -1184,7 +1184,7 @@ final class AppStore: ObservableObject {
         iconLabelFontWeight = defaults.string(forKey: Self.iconLabelFontWeightKey).flatMap(IconLabelFontWeightOption.init(rawValue:)) ?? .medium
         showFPSOverlay = defaults.object(forKey: "showFPSOverlay") as? Bool ?? false
         enableWindowOpenAnimation = defaults.object(forKey: Self.windowOpenAnimationKey) as? Bool ?? true
-        windowShadowEnabled = defaults.object(forKey: Self.windowShadowEnabledKey) as? Bool ?? false
+        windowShadowEnabled = defaults.object(forKey: Self.windowShadowEnabledKey) as? Bool ?? true
         compactWindowMaxWidth = CompactWindowLayout.normalizedMaximumWidth(defaults.integer(forKey: Self.compactWindowMaxWidthKey))
         compactWindowMaxHeight = CompactWindowLayout.normalizedMaximumHeight(defaults.integer(forKey: Self.compactWindowMaxHeightKey))
         windowAnimationDuration = Self.clampWindowAnimationDuration(
@@ -2206,7 +2206,7 @@ final class AppStore: ObservableObject {
         }
     }
 
-    @Published var windowShadowEnabled = false {
+    @Published var windowShadowEnabled = true {
         didSet {
             guard windowShadowEnabled != oldValue else { return }
             UserDefaults.standard.set(windowShadowEnabled, forKey: Self.windowShadowEnabledKey)
@@ -3231,7 +3231,7 @@ final class AppStore: ObservableObject {
         let defaults = UserDefaults.standard
         compactWindowMaxWidth = CompactWindowLayout.normalizedMaximumWidth(defaults.integer(forKey: Self.compactWindowMaxWidthKey))
         compactWindowMaxHeight = CompactWindowLayout.normalizedMaximumHeight(defaults.integer(forKey: Self.compactWindowMaxHeightKey))
-        windowShadowEnabled = defaults.object(forKey: Self.windowShadowEnabledKey) as? Bool ?? false
+        windowShadowEnabled = defaults.object(forKey: Self.windowShadowEnabledKey) as? Bool ?? true
         Self.migrateFolderLiquidGlassDefaultIfNeeded(from: defaults)
         folderLiquidGlassEnabled = Self.loadFolderLiquidGlassEnabled(from: defaults)
         let existingInstallBeforeDefaults = defaults.object(forKey: Self.onboardingVersionKey) != nil ||

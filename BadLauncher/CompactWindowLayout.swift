@@ -24,7 +24,7 @@ enum CompactWindowLayout {
         // Extra ultrawide space must not increase the height of a 4:3 launcher.
         let referenceWidth = min(visibleFrame.width, visibleFrame.height * 16.0 / 9.0)
         let minimumWidth = minimumSize(in: visibleFrame, preferred: minimum).width
-        var width = min(max(referenceWidth * 0.4, minimumWidth), fittingWidth(in: visibleFrame))
+        var width = min(max(referenceWidth * 0.57, minimumWidth), fittingWidth(in: visibleFrame))
         let widthLimit = normalizedMaximumWidth(maximumWidth)
         let heightLimit = normalizedMaximumHeight(maximumHeight)
         if widthLimit > 0 { width = min(width, CGFloat(widthLimit)) }

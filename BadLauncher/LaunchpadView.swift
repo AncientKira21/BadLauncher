@@ -750,67 +750,61 @@ struct LaunchpadView: View {
                     ?? Color.white.opacity(0.22)
 
                 if !config.isFullscreen {
-                    VStack(spacing: 0) {
-                        HStack(spacing: 10) {
-                            Image(systemName: "magnifyingglass")
-                                .font(.system(size: 15, weight: .medium))
-                                .foregroundStyle(Color.primary.opacity(0.55))
+                    HStack(spacing: 10) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.system(size: 17, weight: .medium))
+                            .foregroundStyle(Color.primary.opacity(0.55))
 
-                            TextField("Search Applications", text: $appStore.searchText)
-                                .font(.system(size: 15, weight: .regular))
-                                .textFieldStyle(.plain)
+                        TextField("Search Applications", text: $appStore.searchText)
+                            .font(.system(size: 17.5, weight: .regular))
+                            .textFieldStyle(.plain)
 
-                            if !appStore.searchText.isEmpty {
+                        if !appStore.searchText.isEmpty {
+                            Button {
+                                appStore.clearSearch()
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.system(size: 17, weight: .regular))
+                                    .foregroundStyle(Color.primary.opacity(0.55))
+                                    .frame(width: 20, height: 20)
+                            }
+                            .buttonStyle(.plain)
+                        } else {
+                            if appStore.showQuickRefreshButton {
                                 Button {
-                                    appStore.clearSearch()
+                                    appStore.refresh()
                                 } label: {
-                                    Image(systemName: "xmark.circle.fill")
-                                        .font(.system(size: 15, weight: .regular))
-                                        .foregroundStyle(Color.primary.opacity(0.55))
-                                        .frame(width: 18, height: 18)
-                                }
-                                .buttonStyle(.plain)
-                            } else {
-                                if appStore.showQuickRefreshButton {
-                                    Button {
-                                        appStore.refresh()
-                                    } label: {
-                                        Image(systemName: "arrow.clockwise")
-                                            .font(.system(size: 14, weight: .medium))
-                                            .foregroundStyle(Color.primary.opacity(0.6))
-                                            .frame(width: 18, height: 18)
-                                    }
-                                    .buttonStyle(.plain)
-                                }
-
-                                Button {
-                                    guard !appStore.shouldShowOnboarding else { return }
-                                    appStore.isSetting = true
-                                } label: {
-                                    Image(systemName: "ellipsis.circle")
-                                        .font(.system(size: 17, weight: .regular))
+                                    Image(systemName: "arrow.clockwise")
+                                        .font(.system(size: 15.5, weight: .medium))
                                         .foregroundStyle(Color.primary.opacity(0.6))
-                                        .frame(width: 22, height: 22)
+                                        .frame(width: 20, height: 20)
                                 }
                                 .buttonStyle(.plain)
                             }
-                        }
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 13)
-                        .background(Color.primary.opacity(0.035))
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            guard !isFolderOpen, !appStore.shouldShowOnboarding else { return }
-                            isSearchFieldFocused = true
-                        }
-                        .disabled(isFolderOpen || appStore.shouldShowOnboarding)
-                        .allowsHitTesting(!appStore.shouldShowOnboarding)
-                        .focused($isSearchFieldFocused)
 
-                        Rectangle()
-                            .fill(Color.primary.opacity(0.10))
-                            .frame(height: 1)
+                            Button {
+                                guard !appStore.shouldShowOnboarding else { return }
+                                appStore.isSetting = true
+                            } label: {
+                                Image(systemName: "ellipsis.circle")
+                                    .font(.system(size: 19, weight: .regular))
+                                    .foregroundStyle(Color.primary.opacity(0.6))
+                                    .frame(width: 24, height: 24)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 14)
+                    .padding(.bottom, 8)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        guard !isFolderOpen, !appStore.shouldShowOnboarding else { return }
+                        isSearchFieldFocused = true
+                    }
+                    .disabled(isFolderOpen || appStore.shouldShowOnboarding)
+                    .allowsHitTesting(!appStore.shouldShowOnboarding)
+                    .focused($isSearchFieldFocused)
                 } else if appStore.searchBarStyle == .classicMacOS || appStore.searchBarStyle == .classicLaunchpad {
                     let isSearching = isSearchFieldFocused || !appStore.searchText.isEmpty
                     let isClassicRect = appStore.searchBarStyle == .classicLaunchpad
@@ -1318,8 +1312,8 @@ struct LaunchpadView: View {
         if appStore.useCAGridRenderer {
             let caInsets = config.isFullscreen
                 ? NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
-                : NSEdgeInsets(top: 2, left: 18, bottom: 4, right: 18)
-            let effectiveCAIconSize = config.isFullscreen ? iconSize : min(iconSize * 0.96, 76)
+                : NSEdgeInsets(top: 4, left: 22, bottom: 6, right: 22)
+            let effectiveCAIconSize = config.isFullscreen ? iconSize : min(iconSize * 1.15, 84)
             let caItems: [LaunchpadItem] = filteredItems
             let externalDragSourceIndex: Int? = draggingItem.flatMap { filteredItems.firstIndex(of: $0) }
             let externalDragHoverIndex: Int? = draggingItem != nil ? pendingDropIndex : nil
