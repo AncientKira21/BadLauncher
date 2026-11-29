@@ -3593,7 +3593,7 @@ private enum SettingsSection: String, CaseIterable, Identifiable {
                             .background(Capsule().fill(Color.accentColor.opacity(isAvailable ? 0.18 : 0.08)))
                             .foregroundStyle(isAvailable ? Color.accentColor : Color.secondary)
                     }
-                    Text("Uses macOS Apple Intelligence for \"Search or Ask\" with a glowing cursor, Dark Mode default, and inline chat to open and manage apps.")
+                    Text("Uses macOS Apple Intelligence for \"Search or Ask\" with a glowing cursor and inline chat to open and manage apps.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

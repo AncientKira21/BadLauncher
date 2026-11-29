@@ -1735,9 +1735,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSGestureR
     }
 
     private func applyAppearancePreference(_ preference: AppearancePreference) {
-        let appearance = preference.nsAppearance.flatMap { NSAppearance(named: $0) }
-        window?.appearance = appearance
-        NSApp.appearance = appearance
+        let appAppearance = preference.nsAppearance.flatMap { NSAppearance(named: $0) }
+        // Theme applies to Windowed Mode's window color (and Settings); Fullscreen Launchpad always stays dark.
+        window?.appearance = appStore.isFullscreenMode ? NSAppearance(named: .darkAqua) : appAppearance
+        NSApp.appearance = appAppearance
     }
 
     func presentLaunchError(_ error: Error, for url: URL) { }

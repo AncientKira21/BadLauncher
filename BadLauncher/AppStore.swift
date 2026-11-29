@@ -1316,11 +1316,7 @@ final class AppStore: ObservableObject {
             }
             guard enableSiriAI != oldValue else { return }
             UserDefaults.standard.set(enableSiriAI, forKey: Self.enableSiriAIKey)
-            if enableSiriAI {
-                // Default theme becomes Dark Mode when Siri AI (Beta) is enabled
-                windowedAppearancePreference = .dark
-                appearancePreference = .dark
-            } else {
+            if !enableSiriAI {
                 siriAI.isChatPresented = false
             }
         }
@@ -2430,7 +2426,7 @@ final class AppStore: ObservableObject {
            let pref = AppearancePreference(rawValue: raw) {
             return pref
         }
-        return .dark
+        return .system
     }() {
         didSet {
             guard oldValue != appearancePreference else { return }
@@ -2443,7 +2439,7 @@ final class AppStore: ObservableObject {
            let pref = AppearancePreference(rawValue: raw) {
             return pref
         }
-        return .light
+        return .system
     }() {
         didSet {
             guard oldValue != windowedAppearancePreference else { return }
