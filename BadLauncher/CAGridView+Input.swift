@@ -278,8 +278,8 @@ extension CAGridView {
             return
         }
 
-        // Finder-style Control+Drag marquee selection (and Control+Click toggle)
-        if event.modifierFlags.contains(.control),
+        // Finder-style Command+Drag marquee selection (and Command+Click toggle)
+        if event.modifierFlags.contains(.command),
            allowsBatchSelectionMode,
            !isLayoutLocked {
             beginMarqueeSelection(at: location)
