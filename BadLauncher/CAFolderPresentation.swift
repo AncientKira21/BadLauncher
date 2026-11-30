@@ -592,48 +592,53 @@ final class CAFolderPresentationHost: NSView {
     private func animateGlass(from start: CGRect, to end: CGRect) {
         layoutGlass()
         let cardRect = glassCardRect
-        guard let layer = glassContainer?.layer, let clipLayer = glassClipContainer?.layer,
-              cardRect.width > 0, cardRect.height > 0 else { return }
-        let anchor = CGPoint(x: layer.bounds.minX + layer.bounds.width * layer.anchorPoint.x,
-                             y: layer.bounds.minY + layer.bounds.height * layer.anchorPoint.y)
-        func transform(for rect: CGRect) -> CATransform3D {
-            var value = CATransform3DIdentity
-            value.m11 = rect.width / cardRect.width
-            value.m22 = rect.height / cardRect.height
-            // sublayerTransform scales around the parent's anchor, not (0, 0).
-            value.m41 = rect.minX - cardRect.minX * value.m11 - anchor.x * (1 - value.m11)
-            value.m42 = rect.minY - cardRect.minY * value.m22 - anchor.y * (1 - value.m22)
-            return value
-        }
-        // Animate the material subtree, not NSGlassEffectView's frame, which
-        // AppKit can overwrite during layout. No per-frame Swift work is needed.
-        guard let motion else { return }
-        let animation = motion.animation(keyPath: "sublayerTransform", on: layer) {
-            NSValue(caTransform3D: transform(for: FolderPresentationMotion.rect(from: start, to: end, fraction: $0)))
-        }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        let mask = glassMask ?? CAShapeLayer()
-        let oldPath = mask.presentation()?.path
-        mask.frame = bounds
+        guard let glassView = glass, let glassLayer = glassView.layer,
+              let containerLayer = glassContainer?.layer,
+              let clipLayer = glassClipContainer?.layer,
+              cardRect.width > 0, cardRect.height > 0,
+              let motion else { return }
+
         let compact = source.map { convert($0.plateRectInWindow, from: nil) } ?? start
-        let compactRadius = min(folderCardCornerRadius, min(compact.width, compact.height) * 0.25)
-        func path(for rect: CGRect) -> CGPath {
+        let compactRadius = min(folderCardCornerRadius, min(compact.width, compact.height) * 0.22)
+        func radius(for rect: CGRect) -> CGFloat {
             let range = cardRect.width - compact.width
             let progress = abs(range) > 0.001 ? min(1, max(0, (rect.width - compact.width) / range)) : 1
-            let radius = compactRadius + (folderCardCornerRadius - compactRadius) * progress
-            return CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            return compactRadius + (folderCardCornerRadius - compactRadius) * progress
         }
-        let rounding = motion.animation(keyPath: "path", on: clipLayer) { fraction in
-            if fraction == 0, let oldPath { return oldPath }
-            return path(for: FolderPresentationMotion.rect(from: start, to: end, fraction: fraction))
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        clipLayer.mask = nil
+        glassMask = nil
+        containerLayer.removeAnimation(forKey: "folderPresentation.glass")
+        containerLayer.sublayerTransform = CATransform3DIdentity
+
+        let anchor = glassLayer.anchorPoint
+        func position(for rect: CGRect) -> CGPoint {
+            CGPoint(x: rect.minX + rect.width * anchor.x,
+                    y: rect.minY + rect.height * anchor.y)
         }
-        mask.path = path(for: end)
-        mask.add(rounding, forKey: "folderPresentation.rounding")
-        clipLayer.mask = mask
-        glassMask = mask
-        layer.sublayerTransform = transform(for: end)
-        layer.add(animation, forKey: "folderPresentation.glass")
+
+        let boundsAnim = motion.animation(keyPath: "bounds", on: glassLayer) { fraction in
+            let r = FolderPresentationMotion.rect(from: start, to: end, fraction: fraction)
+            return NSValue(rect: CGRect(origin: .zero, size: r.size))
+        }
+        let posAnim = motion.animation(keyPath: "position", on: glassLayer) { fraction in
+            let r = FolderPresentationMotion.rect(from: start, to: end, fraction: fraction)
+            return NSValue(point: position(for: r))
+        }
+        let radiusAnim = motion.animation(keyPath: "cornerRadius", on: glassLayer) { fraction in
+            let r = FolderPresentationMotion.rect(from: start, to: end, fraction: fraction)
+            return radius(for: r)
+        }
+
+        glassLayer.bounds = CGRect(origin: .zero, size: end.size)
+        glassLayer.position = position(for: end)
+        glassLayer.cornerRadius = radius(for: end)
+        glassLayer.add(boundsAnim, forKey: "folderPresentation.bounds")
+        glassLayer.add(posAnim, forKey: "folderPresentation.position")
+        glassLayer.add(radiusAnim, forKey: "folderPresentation.cornerRadius")
+        glassView.alphaValue = 1
         CATransaction.commit()
     }
 
@@ -679,6 +684,10 @@ final class CAFolderPresentationHost: NSView {
         hosting?.layer?.masksToBounds = false
         glass?.alphaValue = 1
         glass?.layer?.removeAnimation(forKey: "folderPresentation.material")
+        glass?.layer?.removeAnimation(forKey: "folderPresentation.bounds")
+        glass?.layer?.removeAnimation(forKey: "folderPresentation.position")
+        glass?.layer?.removeAnimation(forKey: "folderPresentation.cornerRadius")
+        glass?.layer?.cornerRadius = folderCardCornerRadius
         glassContainer?.layer?.removeAnimation(forKey: "folderPresentation.glass")
         glassContainer?.layer?.sublayerTransform = CATransform3DIdentity
         layoutGlass()
@@ -766,20 +775,15 @@ final class CAFolderPresentationHost: NSView {
         CATransaction.commit()
     }
 
-    /// Reveal the actual grid material, leaving its label and bitmap hidden
-    /// until the moving icon proxies arrive. No second material is allocated.
+    /// Keep a single continuous morphing folder border throughout the transition
+    /// (avoid overlapping the stationary mini-folder glass border).
     private func animateMaterialHandoff(opening: Bool) {
-        guard let grid = controller?.grid, grid.usesLiquidGlassFolders,
-              let layer = glass?.layer, let motion,
-              !opening || grid.folderGlassHandoff != nil else { return }
-        let current = layer.presentation()?.opacity ?? layer.opacity
-        let handoff = FolderGlassOverlay.PresentationHandoff(
-            startTime: motion.startTime, duration: duration, opening: opening)
-        grid.folderGlassHandoff = handoff
-        grid.syncFolderGlass()
-        let fade = handoff.animation(from: current, to: opening ? 1 : 0, on: layer)
-        glass?.alphaValue = opening ? 1 : 0
-        layer.add(fade, forKey: "folderPresentation.material")
+        _ = opening
+        glass?.alphaValue = 1
+        if let grid = controller?.grid, grid.folderGlassHandoff != nil {
+            grid.folderGlassHandoff = nil
+            grid.syncFolderGlass()
+        }
     }
 
     private func makeMotion(from current: CGRect, opening: Bool) -> FolderPresentationMotion {
