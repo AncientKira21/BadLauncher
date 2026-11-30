@@ -211,7 +211,10 @@ struct LaunchpadView: View {
     @State private var postOnboardingGridOpacity: Double = 1
     @State private var postOnboardingGridScale: CGFloat = 1
     @State private var pendingPostOnboardingReveal: Bool = false
-    @State private var stableFullscreenDockHeight: CGFloat = 0
+    @State private var stableFullscreenDockHeight: CGFloat = {
+        guard let screen = NSScreen.main else { return 0 }
+        return max(0, screen.visibleFrame.minY - screen.frame.minY)
+    }()
 
     init(appStore: AppStore) {
         _appStore = ObservedObject(wrappedValue: appStore)

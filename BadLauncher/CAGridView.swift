@@ -240,25 +240,75 @@ final class CAGridView: NSView, CALayerDelegate, NSDraggingSource {
     var retiringFolderCreationHighlight: FolderCreationHighlight?
 
     // 网格配置
-    var columns: Int = 7 { didSet { rebuildLayers() } }
-    var rows: Int = 5 { didSet { rebuildLayers() } }
+    var columns: Int = 7 {
+        didSet {
+            guard columns != oldValue else { return }
+            rebuildLayers(reusing: items)
+        }
+    }
+    var rows: Int = 5 {
+        didSet {
+            guard rows != oldValue else { return }
+            rebuildLayers(reusing: items)
+        }
+    }
     var iconSize: CGFloat = 72 {
         didSet {
-            guard iconSize != oldValue else { return }
-            clearIconCache()
+            guard abs(iconSize - oldValue) > 0.01 else { return }
+            if abs(iconSize - oldValue) > 6.0 {
+                clearIconCache()
+            }
             updateLayout()
         }
     }
-    var columnSpacing: CGFloat = 24 { didSet { updateLayout() } }
-    var rowSpacing: CGFloat = 36 { didSet { updateLayout() } }
-    var labelFontSize: CGFloat = 12 { didSet { rebuildLayers() } }  // 默认 12pt，比原来大一点
-    var labelFontWeight: NSFont.Weight = .medium { didSet { updateLabelFonts() } }
-    var showLabels: Bool = true { didSet { updateLabelVisibility() } }
+    var columnSpacing: CGFloat = 24 {
+        didSet {
+            guard abs(columnSpacing - oldValue) > 0.01 else { return }
+            updateLayout()
+        }
+    }
+    var rowSpacing: CGFloat = 36 {
+        didSet {
+            guard abs(rowSpacing - oldValue) > 0.01 else { return }
+            updateLayout()
+        }
+    }
+    var labelFontSize: CGFloat = 12 {
+        didSet {
+            guard abs(labelFontSize - oldValue) > 0.01 else { return }
+            updateLabelFonts()
+        }
+    }  // 默认 12pt，比原来大一点
+    var labelFontWeight: NSFont.Weight = .medium {
+        didSet {
+            guard labelFontWeight != oldValue else { return }
+            updateLabelFonts()
+        }
+    }
+    var showLabels: Bool = true {
+        didSet {
+            guard showLabels != oldValue else { return }
+            updateLabelVisibility()
+        }
+    }
     var isLayoutLocked: Bool = false
     var folderDropZoneScale: CGFloat = CGFloat(AppStore.defaultFolderDropZoneScale)
     var folderPreviewScale: CGFloat = 1
-    var contentInsets: NSEdgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) { didSet { updateLayout() } }
-    var pageSpacing: CGFloat = 0 { didSet { updateLayout() } }
+    var contentInsets: NSEdgeInsets = NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) {
+        didSet {
+            guard contentInsets.top != oldValue.top ||
+                  contentInsets.left != oldValue.left ||
+                  contentInsets.bottom != oldValue.bottom ||
+                  contentInsets.right != oldValue.right else { return }
+            updateLayout()
+        }
+    }
+    var pageSpacing: CGFloat = 0 {
+        didSet {
+            guard abs(pageSpacing - oldValue) > 0.01 else { return }
+            updateLayout()
+        }
+    }
 
     // Data source
     var itemsRevision = 0
