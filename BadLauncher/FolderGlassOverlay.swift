@@ -347,7 +347,7 @@ final class FolderGlassOverlay: NSView {
                     layer.add(animation, forKey: "folderPresentation.material")
                     entry.handoff = materialHandoff
                 }
-                entry.preview.opacity = 0
+                entry.preview.opacity = materialHandoff.opening ? 0 : 1
             } else {
                 if entry.handoff != nil {
                     entry.glass.layer?.removeAnimation(forKey: "folderPresentation.material")

@@ -1714,7 +1714,15 @@ extension CAFolderGridView {
             let initialOpacity = visuals[id]?.opacity ?? (opening ? Float(0) : 1)
             let finalOpacity: Float = opening ? 1 : 0
             add("opacity", final: finalOpacity) { t in
-                min(1, max(0, initialOpacity + (finalOpacity - initialOpacity) * Float(t)))
+                if opening {
+                    // Fade in quickly as the folder expands
+                    let p = min(1, max(0, Float(t) / 0.45))
+                    return initialOpacity + (finalOpacity - initialOpacity) * p
+                } else {
+                    // Stay visible inside the shrinking folder, then crossfade cleanly into the 3x3 mini-icon
+                    let p = min(1, max(0, (Float(t) - 0.55) / 0.45))
+                    return initialOpacity + (finalOpacity - initialOpacity) * p
+                }
             }
 
         }
