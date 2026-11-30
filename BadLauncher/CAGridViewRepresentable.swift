@@ -257,7 +257,7 @@ struct CAGridViewRepresentable: NSViewRepresentable {
         nsView.activePressScale = CGFloat(appStore.activePressScale)
         nsView.animationsEnabled = appStore.enableAnimations
         nsView.animationDuration = appStore.animationDuration
-        nsView.isScrollEnabled = appStore.openFolder == nil && !appStore.isSetting
+        nsView.isScrollEnabled = appStore.openFolder == nil && !appStore.isSetting && !appStore.siriAI.isChatPresented
         let allowsBatchSelection = appStore.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         nsView.contextMenuConfiguration = makeContextMenuConfiguration(allowsBatchSelection: allowsBatchSelection)
         nsView.allowsBatchSelectionMode = allowsBatchSelection

@@ -27,14 +27,29 @@ struct SiriAIMessage: Identifiable, Equatable {
     }
 }
 
+struct AILayoutSnapshot: Codable, Equatable {
+    enum Entry: Codable, Equatable {
+        case app(path: String)
+        case folder(id: String, name: String, appPaths: [String])
+        case empty(token: String)
+    }
+
+    let label: String
+    let savedAt: Date
+    let entries: [Entry]
+}
+
 @MainActor
 final class SiriAIManager: ObservableObject {
+    static let rememberedLayoutsKey = "aiRememberedLayoutSnapshots"
+
     @Published var messages: [SiriAIMessage] = []
     @Published var isThinking: Bool = false
     @Published var isChatPresented: Bool = false
 
     private weak var appStore: AppStore?
     private var activeTask: Task<Void, Never>?
+    private var undoStack: [AILayoutSnapshot] = []
 
     #if canImport(FoundationModels)
     private var session: LanguageModelSession?
@@ -218,6 +233,7 @@ final class SiriAIManager: ObservableObject {
         }
         let cleanName = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
         let finalName = cleanName.isEmpty ? "Untitled" : cleanName
+        pushUndoSnapshot(label: "Before creating \(finalName)")
         _ = appStore.createFolder(with: uniqueApps, name: finalName)
         let namesList = uniqueApps.map(\.name).joined(separator: ", ")
         return (true, "Created folder \"\(finalName)\" with \(namesList).", "Created \(finalName)")
@@ -233,8 +249,212 @@ final class SiriAIManager: ObservableObject {
                 ?? appStore.folders.first(where: { $0.name.lowercased().contains(lowerFolder) }) else {
             return (false, "I could not find a folder named \"\(folderName)\".", nil)
         }
+        pushUndoSnapshot(label: "Before moving \(app.name) to \(folder.name)")
         appStore.addAppToFolder(app, folder: folder)
         return (true, "Added \(app.name) to \(folder.name).", "Moved to \(folder.name)")
+    }
+
+    func removeApp(named appName: String, fromFolderNamed folderName: String) -> (success: Bool, message: String, badge: String?) {
+        guard let appStore else { return (false, "Launchpad store is unavailable.", nil) }
+        let lowerFolder = folderName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let folder = appStore.folders.first(where: { $0.name.lowercased() == lowerFolder })
+                ?? appStore.folders.first(where: { $0.name.lowercased().contains(lowerFolder) }) else {
+            return (false, "I could not find a folder named \"\(folderName)\".", nil)
+        }
+        let lowerApp = appName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let app = folder.apps.first(where: { $0.name.lowercased() == lowerApp })
+                ?? folder.apps.first(where: { $0.name.lowercased().contains(lowerApp) }) else {
+            return (false, "I could not find \"\(appName)\" inside \(folder.name).", nil)
+        }
+        pushUndoSnapshot(label: "Before removing \(app.name) from \(folder.name)")
+        appStore.removeAppFromFolder(app, folder: folder)
+        return (true, "Removed \(app.name) from \(folder.name).", "Removed \(app.name)")
+    }
+
+    func renameFolder(named oldName: String, to newName: String) -> (success: Bool, message: String, badge: String?) {
+        guard let appStore else { return (false, "Launchpad store is unavailable.", nil) }
+        let lowerOld = oldName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let folder = appStore.folders.first(where: { $0.name.lowercased() == lowerOld })
+                ?? appStore.folders.first(where: { $0.name.lowercased().contains(lowerOld) }) else {
+            return (false, "I could not find a folder named \"\(oldName)\".", nil)
+        }
+        let cleanNew = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleanNew.isEmpty else {
+            return (false, "Please provide a non-empty new folder name.", nil)
+        }
+        pushUndoSnapshot(label: "Before renaming \(folder.name)")
+        appStore.renameFolder(folder, newName: cleanNew)
+        return (true, "Renamed folder \"\(folder.name)\" to \"\(cleanNew)\".", "Renamed Folder")
+    }
+
+    func dissolveFolder(named folderName: String) -> (success: Bool, message: String, badge: String?) {
+        guard let appStore else { return (false, "Launchpad store is unavailable.", nil) }
+        let lowerFolder = folderName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let folder = appStore.folders.first(where: { $0.name.lowercased() == lowerFolder })
+                ?? appStore.folders.first(where: { $0.name.lowercased().contains(lowerFolder) }) else {
+            return (false, "I could not find a folder named \"\(folderName)\".", nil)
+        }
+        pushUndoSnapshot(label: "Before ungrouping \(folder.name)")
+        let ok = appStore.dissolveFolder(folder)
+        return ok
+            ? (true, "Ungrouped \"\(folder.name)\" and moved its apps back to the grid.", "Ungrouped \(folder.name)")
+            : (false, "Could not ungroup \"\(folder.name)\".", nil)
+    }
+
+    func moveItem(named itemName: String, toPage pageNumber: Int) -> (success: Bool, message: String, badge: String?) {
+        guard let appStore else { return (false, "Launchpad store is unavailable.", nil) }
+        let lower = itemName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard let item = appStore.items.first(where: { $0.name.lowercased() == lower })
+                ?? appStore.items.first(where: { $0.name.lowercased().contains(lower) }) else {
+            return (false, "I could not find \"\(itemName)\" on your Launchpad grid.", nil)
+        }
+        let itemsPerPage = max(1, appStore.gridColumnsPerPage * appStore.gridRowsPerPage)
+        let clampedPage = max(1, pageNumber)
+        let targetIndex = (clampedPage - 1) * itemsPerPage
+        pushUndoSnapshot(label: "Before moving \(item.name) to page \(clampedPage)")
+        appStore.moveItemAcrossPagesWithCascade(item: item, to: targetIndex)
+        appStore.currentPage = clampedPage - 1
+        return (true, "Moved \(item.name) to page \(clampedPage).", "Moved to Page \(clampedPage)")
+    }
+
+    // MARK: - Layout Memory & Undo / Revert
+
+    private func captureCurrentSnapshot(label: String) -> AILayoutSnapshot? {
+        guard let appStore else { return nil }
+        let entries: [AILayoutSnapshot.Entry] = appStore.items.map { item in
+            switch item {
+            case .app(let app):
+                return .app(path: app.url.path)
+            case .folder(let folder):
+                return .folder(id: folder.id, name: folder.name, appPaths: folder.apps.map { $0.url.path })
+            case .empty(let token):
+                return .empty(token: token)
+            case .missingApp(let placeholder):
+                return .empty(token: placeholder.id)
+            }
+        }
+        return AILayoutSnapshot(label: label, savedAt: Date(), entries: entries)
+    }
+
+    private func pushUndoSnapshot(label: String) {
+        guard let snap = captureCurrentSnapshot(label: label) else { return }
+        undoStack.append(snap)
+        if undoStack.count > 15 {
+            undoStack.removeFirst(undoStack.count - 15)
+        }
+    }
+
+    private func applySnapshot(_ snapshot: AILayoutSnapshot) -> Bool {
+        guard let appStore else { return false }
+        let appsByPath = Dictionary(uniqueKeysWithValues: appStore.apps.map { ($0.url.path, $0) })
+        var newFolders: [FolderInfo] = []
+        var newItems: [LaunchpadItem] = []
+
+        for entry in snapshot.entries {
+            switch entry {
+            case .app(let path):
+                if let app = appsByPath[path] {
+                    newItems.append(.app(app))
+                }
+            case .folder(let id, let name, let appPaths):
+                let folderApps = appPaths.compactMap { appsByPath[$0] }
+                if !folderApps.isEmpty {
+                    let folder = FolderInfo(id: id, name: name, apps: folderApps)
+                    newFolders.append(folder)
+                    newItems.append(.folder(folder))
+                }
+            case .empty(let token):
+                newItems.append(.empty(token))
+            }
+        }
+
+        appStore.folders = newFolders
+        appStore.items = newItems
+        appStore.saveAllOrder()
+        appStore.triggerGridRefresh()
+        return true
+    }
+
+    private func loadRememberedLayouts() -> [AILayoutSnapshot] {
+        guard let data = UserDefaults.standard.data(forKey: Self.rememberedLayoutsKey),
+              let decoded = try? JSONDecoder().decode([AILayoutSnapshot].self, from: data) else {
+            return []
+        }
+        return decoded
+    }
+
+    private func saveRememberedLayouts(_ layouts: [AILayoutSnapshot]) {
+        if layouts.isEmpty {
+            UserDefaults.standard.removeObject(forKey: Self.rememberedLayoutsKey)
+        } else if let data = try? JSONEncoder().encode(layouts) {
+            UserDefaults.standard.set(data, forKey: Self.rememberedLayoutsKey)
+        }
+    }
+
+    func rememberCurrentLayout(label: String) -> (success: Bool, message: String, badge: String?) {
+        let cleanLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let finalLabel = cleanLabel.isEmpty ? "Current Layout" : cleanLabel
+        guard let snapshot = captureCurrentSnapshot(label: finalLabel) else {
+            return (false, "Could not capture the current Launchpad layout.", nil)
+        }
+        var stored = loadRememberedLayouts()
+        stored.removeAll { $0.label.lowercased() == finalLabel.lowercased() }
+        stored.append(snapshot)
+        saveRememberedLayouts(stored)
+        return (true, "Remembered your current layout as \"\(finalLabel)\". You can ask me to restore or forget it anytime.", "Remembered \(finalLabel)")
+    }
+
+    func recallLayoutMemory(label: String?, restore: Bool) -> (success: Bool, message: String, badge: String?) {
+        let stored = loadRememberedLayouts()
+        guard !stored.isEmpty else {
+            return (false, "I do not have any remembered layouts in memory right now.", nil)
+        }
+        if !restore {
+            let names = stored.map { "\"\($0.label)\"" }.joined(separator: ", ")
+            return (true, "Remembered layouts in memory (\(stored.count)): \(names). Ask me to restore or forget any of them.", "Memory")
+        }
+        let target: AILayoutSnapshot? = {
+            if let label, !label.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                let lower = label.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return stored.first(where: { $0.label.lowercased() == lower })
+                    ?? stored.first(where: { $0.label.lowercased().contains(lower) })
+            }
+            return stored.last
+        }()
+        guard let snap = target else {
+            return (false, "I could not find a remembered layout matching \"\(label ?? "")\".", nil)
+        }
+        pushUndoSnapshot(label: "Before restoring \(snap.label)")
+        _ = applySnapshot(snap)
+        return (true, "Restored your remembered layout \"\(snap.label)\".", "Restored \(snap.label)")
+    }
+
+    func forgetLayoutMemory(label: String?) -> (success: Bool, message: String, badge: String?) {
+        var stored = loadRememberedLayouts()
+        guard !stored.isEmpty else {
+            return (true, "Layout memory is already empty.", "Memory Cleared")
+        }
+        let clean = label?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if clean.isEmpty || clean.lowercased() == "all" || clean.lowercased() == "everything" {
+            saveRememberedLayouts([])
+            return (true, "Forgot all remembered layouts from memory.", "Memory Cleared")
+        }
+        let lower = clean.lowercased()
+        let before = stored.count
+        stored.removeAll { $0.label.lowercased() == lower || $0.label.lowercased().contains(lower) }
+        saveRememberedLayouts(stored)
+        if stored.count < before {
+            return (true, "Forgot \"\(clean)\" from memory.", "Forgot \(clean)")
+        }
+        return (false, "I did not find a remembered layout matching \"\(clean)\".", nil)
+    }
+
+    func revertLastChange() -> (success: Bool, message: String, badge: String?) {
+        guard let previous = undoStack.popLast() else {
+            return (false, "There are no recent AI layout changes to revert.", nil)
+        }
+        _ = applySnapshot(previous)
+        return (true, "Reverted the last change (\(previous.label)).", "Reverted")
     }
 
     func setAppHidden(named appName: String, hidden: Bool) -> (success: Bool, message: String, badge: String?) {
@@ -285,8 +505,33 @@ final class SiriAIManager: ObservableObject {
             appStore.isFullscreenMode = true
             return (true, "Switched to Classic Fullscreen Mode.", "Fullscreen Mode")
         }
+        if lower.contains("backup") || lower.contains("back up") {
+            appStore.requestedSettingsSectionRawValue = "backup"
+            appStore.isSetting = true
+            isChatPresented = false
+            return (true, "Opened Settings -> Backup. You can export or restore a Full Backup (layouts, settings, custom icons, and window size/position), a Launchpad Manager (.lmy) layout, or a System Launchpad Database Folder.", "Opened Backup")
+        }
+        if lower.contains("shortcut") {
+            appStore.requestedSettingsSectionRawValue = "shortcuts"
+            appStore.isSetting = true
+            isChatPresented = false
+            return (true, "Opened Settings -> Shortcuts.", "Opened Shortcuts")
+        }
+        if lower.contains("appearance") {
+            appStore.requestedSettingsSectionRawValue = "appearance"
+            appStore.isSetting = true
+            isChatPresented = false
+            return (true, "Opened Settings -> Appearance.", "Opened Appearance")
+        }
+        if lower.contains("update") {
+            appStore.requestedSettingsSectionRawValue = "updates"
+            appStore.isSetting = true
+            isChatPresented = false
+            return (true, "Opened Settings -> Updates.", "Opened Updates")
+        }
         if lower.contains("setting") {
             appStore.isSetting = true
+            isChatPresented = false
             return (true, "Opened Settings.", "Settings")
         }
         if lower.contains("refresh") || lower.contains("scan") {
@@ -367,6 +612,26 @@ final class SiriAIManager: ObservableObject {
             let res = applySettingAction("fullscreen")
             return (res.message, res.badge)
         }
+        if lower.contains("revert") || lower == "undo" || lower == "undo that" || lower.contains("undo last") {
+            let res = revertLastChange()
+            return (res.message, res.badge)
+        }
+        if lower.contains("remember") && lower.contains("layout") {
+            var label = "Current Layout"
+            if let asRange = trimmed.range(of: " as ", options: .caseInsensitive) {
+                label = String(trimmed[asRange.upperBound...]).trimmingCharacters(in: CharacterSet(charactersIn: "\"' .!?"))
+            }
+            let res = rememberCurrentLayout(label: label)
+            return (res.message, res.badge)
+        }
+        if lower.contains("forget") && (lower.contains("layout") || lower.contains("memory") || lower.contains("everything") || lower.contains("it")) {
+            let res = forgetLayoutMemory(label: nil)
+            return (res.message, res.badge)
+        }
+        if lower.contains("backup") || lower.contains("back up") || lower.contains("export layout") || lower.contains("restore layout") {
+            let res = applySettingAction("backup")
+            return (res.message, res.badge)
+        }
         if lower == "refresh" || lower == "refresh apps" || lower == "rescan apps" {
             let res = applySettingAction("refresh")
             return (res.message, res.badge)
@@ -390,14 +655,27 @@ final class SiriAIManager: ObservableObject {
             OpenAppTool(manager: self),
             CreateFolderTool(manager: self),
             AddAppToFolderTool(manager: self),
+            RemoveAppFromFolderTool(manager: self),
+            RenameFolderTool(manager: self),
+            DissolveFolderTool(manager: self),
+            MoveItemToPageTool(manager: self),
             HideAppTool(manager: self),
             ListLaunchpadTool(manager: self),
+            RememberLayoutTool(manager: self),
+            RecallLayoutMemoryTool(manager: self),
+            ForgetLayoutMemoryTool(manager: self),
+            RevertLastChangeTool(manager: self),
             SwitchLaunchpadSettingTool(manager: self)
         ]
         let instructions = """
-        You are an on-device AI assistant powered by Apple Intelligence inside BadLauncher on macOS.
-        Help the user open applications, organize folders, hide or restore apps, adjust Launchpad appearance or mode, and answer brief helpful questions.
-        Keep responses concise, friendly, and clear. Always use your tools when the user asks to open an app, manage folders, inspect their apps/folders, or change Launchpad settings.
+        You are BadLauncher's on-device Launchpad Organizer Assistant, powered by Apple Intelligence on macOS.
+        Your primary role is to help the user organize, manage, and navigate their Launchpad:
+        - Open apps, create folders, add or remove apps from folders, rename folders, ungroup/dissolve folders, move apps or folders to specific pages, and hide/unhide apps.
+        - Layout Memory: You can remember the user's current Launchpad layout in persistent memory (rememberLayout), recall or restore remembered layouts (recallLayoutMemory), and forget layouts when asked (forgetLayoutMemory).
+        - Undo / Revert: Every layout change you make is automatically snapshotted, so when the user asks to revert or undo changes, call revertLastChange.
+        - Backups & Restore (Settings -> Backup): BadLauncher supports Full Backup (layouts, settings, custom icons, window size/position), Launchpad Manager (.lmy) import/export, and System Launchpad Database Folder (db, db-shm, db-wal) import/export. Call changeLaunchpadSetting with action "backup" whenever the user asks to back up, export, or restore their Launchpad.
+        - Settings tabs: general, appearance, shortcuts, backup, updates, about (openable via changeLaunchpadSetting).
+        Keep responses concise, helpful, and action-oriented. Always use your tools to perform Launchpad actions instead of saying you cannot do them.
         """
         let created = LanguageModelSession(tools: tools, instructions: instructions)
         session = created
@@ -509,18 +787,178 @@ private struct ListLaunchpadTool: Tool {
 
 private struct SwitchLaunchpadSettingTool: Tool {
     let name = "changeLaunchpadSetting"
-    let description = "Changes Launchpad appearance (dark/light), mode (windowed/fullscreen), opens Settings, or refreshes apps."
+    let description = "Changes Launchpad appearance (dark/light), mode (windowed/fullscreen), opens Settings/Backup/Shortcuts/Appearance/Updates, or refreshes apps."
     unowned let manager: SiriAIManager
 
     @Generable
     struct Arguments {
-        @Guide(description: "Action: 'dark', 'light', 'windowed', 'fullscreen', 'settings', or 'refresh'.")
+        @Guide(description: "Action: 'dark', 'light', 'windowed', 'fullscreen', 'backup', 'appearance', 'shortcuts', 'updates', 'settings', or 'refresh'.")
         var action: String
     }
 
     func call(arguments: Arguments) async throws -> String {
         let result = await MainActor.run {
             manager.applySettingAction(arguments.action)
+        }
+        return result.message
+    }
+}
+
+private struct RemoveAppFromFolderTool: Tool {
+    let name = "removeAppFromFolder"
+    let description = "Removes an app from a Launchpad folder and puts it back on the main grid."
+    unowned let manager: SiriAIManager
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "The name of the app to remove.")
+        var appName: String
+        @Guide(description: "The name of the folder currently containing the app.")
+        var folderName: String
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let result = await MainActor.run {
+            manager.removeApp(named: arguments.appName, fromFolderNamed: arguments.folderName)
+        }
+        return result.message
+    }
+}
+
+private struct RenameFolderTool: Tool {
+    let name = "renameFolder"
+    let description = "Renames an existing Launchpad folder."
+    unowned let manager: SiriAIManager
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "Current name of the folder.")
+        var oldName: String
+        @Guide(description: "New name for the folder.")
+        var newName: String
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let result = await MainActor.run {
+            manager.renameFolder(named: arguments.oldName, to: arguments.newName)
+        }
+        return result.message
+    }
+}
+
+private struct DissolveFolderTool: Tool {
+    let name = "dissolveFolder"
+    let description = "Ungroups/dissolves a Launchpad folder, moving all of its apps back onto the main grid."
+    unowned let manager: SiriAIManager
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "The name of the folder to ungroup.")
+        var folderName: String
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let result = await MainActor.run {
+            manager.dissolveFolder(named: arguments.folderName)
+        }
+        return result.message
+    }
+}
+
+private struct MoveItemToPageTool: Tool {
+    let name = "moveItemToPage"
+    let description = "Moves an app or folder on the Launchpad grid to a specific 1-based page number."
+    unowned let manager: SiriAIManager
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "The name of the app or folder to move.")
+        var itemName: String
+        @Guide(description: "1-based destination page number, such as 1 or 2.")
+        var pageNumber: Int
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let result = await MainActor.run {
+            manager.moveItem(named: arguments.itemName, toPage: arguments.pageNumber)
+        }
+        return result.message
+    }
+}
+
+private struct RememberLayoutTool: Tool {
+    let name = "rememberLayout"
+    let description = "Saves the user's current Launchpad layout into persistent AI memory under a label."
+    unowned let manager: SiriAIManager
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "A short name for this remembered layout, e.g. 'Current Layout' or 'Work'.")
+        var label: String
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let result = await MainActor.run {
+            manager.rememberCurrentLayout(label: arguments.label)
+        }
+        return result.message
+    }
+}
+
+private struct RecallLayoutMemoryTool: Tool {
+    let name = "recallLayoutMemory"
+    let description = "Lists remembered layouts in AI memory, or restores a specific remembered layout."
+    unowned let manager: SiriAIManager
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "Optional label of the remembered layout. Leave empty to list all or restore the most recent.")
+        var label: String
+        @Guide(description: "True to restore the layout onto Launchpad, false to just list remembered layouts.")
+        var restore: Bool
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let result = await MainActor.run {
+            manager.recallLayoutMemory(label: arguments.label.isEmpty ? nil : arguments.label, restore: arguments.restore)
+        }
+        return result.message
+    }
+}
+
+private struct ForgetLayoutMemoryTool: Tool {
+    let name = "forgetLayoutMemory"
+    let description = "Forgets a specific remembered layout or clears all remembered layouts from AI memory."
+    unowned let manager: SiriAIManager
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "The label to forget, or 'all' to forget all remembered layouts.")
+        var label: String
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let result = await MainActor.run {
+            manager.forgetLayoutMemory(label: arguments.label.isEmpty ? nil : arguments.label)
+        }
+        return result.message
+    }
+}
+
+private struct RevertLastChangeTool: Tool {
+    let name = "revertLastChange"
+    let description = "Undoes/reverts the last Launchpad layout change performed by the AI assistant."
+    unowned let manager: SiriAIManager
+
+    @Generable
+    struct Arguments {
+        @Guide(description: "Always pass true to revert the most recent AI layout change.")
+        var confirm: Bool
+    }
+
+    func call(arguments: Arguments) async throws -> String {
+        let result = await MainActor.run {
+            manager.revertLastChange()
         }
         return result.message
     }

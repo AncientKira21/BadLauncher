@@ -5484,6 +5484,7 @@ final class AppStore: ObservableObject {
             "windowedClickEmptySpaceToClose",
             "windowedAppearancePreference",
             Self.enableSiriAIKey,
+            "aiRememberedLayoutSnapshots",
             Self.windowedCustomFrameKey,
             Self.windowedAllowDragKey,
             Self.windowedAllowResizeKey,

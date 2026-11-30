@@ -625,6 +625,9 @@ struct LaunchpadView: View {
             launchpadBackdropLayer
 
             launchpadStyledContent
+                .onChange(of: siriAI.isChatPresented) { _, presented in
+                    folderPresentation.grid?.isScrollEnabled = appStore.openFolder == nil && !appStore.isSetting && !presented
+                }
 
             if appStore.enableSiriAI && siriAI.isChatPresented && !appStore.isSetting && !appStore.shouldShowOnboarding {
                 ZStack {

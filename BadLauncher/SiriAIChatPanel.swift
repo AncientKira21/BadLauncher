@@ -306,6 +306,11 @@ struct SiriAIChatPanel: View {
                         }
                     }
                 }
+                .onChange(of: siriAI.messages.last?.text) { _, _ in
+                    if let last = siriAI.messages.last {
+                        proxy.scrollTo(last.id, anchor: .bottom)
+                    }
+                }
             }
 
             Divider().opacity(0.35)
