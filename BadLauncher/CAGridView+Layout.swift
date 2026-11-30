@@ -36,13 +36,12 @@ extension CAGridView {
         let previousCreationHighlight = folderCreationHighlight
         removeFolderCreationHighlight(sync: false)
         captureFolderMergeNeighbors(previousItems: previousItems)
-        // Keep the last rendered folder bitmap until its updated contents are
-        // ready. This temporary handoff adds no persistent image cache.
-        var previousFolderImages: [String: Any] = [:]
+        // Keep the last rendered bitmap for every app & folder until updated contents are
+        // ready so rebuilding layers never flashes blank for even a single frame.
+        var previousItemImages: [String: Any] = [:]
         for (item, container) in zip(previousItems ?? items, iconLayers.flatMap({ $0 })) {
-            if case .folder = item,
-               let image = container.sublayers?.first(where: { $0.name == "icon" })?.contents {
-                previousFolderImages[item.id] = image
+            if let image = container.sublayers?.first(where: { $0.name == "icon" })?.contents {
+                previousItemImages[item.id] = image
             }
         }
         CATransaction.begin()
@@ -81,7 +80,7 @@ extension CAGridView {
                 let localIndex = i - startIndex
                 let layer = createIconLayer(for: items[i], localIndex: localIndex, pageIndex: pageIndex)
                 if let icon = layer.sublayers?.first(where: { $0.name == "icon" }), icon.contents == nil,
-                   let previousImage = previousFolderImages[items[i].id] {
+                   let previousImage = previousItemImages[items[i].id] {
                     icon.contents = previousImage
                 }
                 if items[i].id == dragLanding?.itemID || isFolderMergeDestination(items[i]) { layer.opacity = 0 }
@@ -93,12 +92,12 @@ extension CAGridView {
             iconLayers.append(pageLayers)
         }
 
-        CATransaction.commit()
-
-        // Update layout if bounds are ready, otherwise layout() will handle it later
+        // Layout inside the same CATransaction so layers are never committed at .zero frame
         if bounds.width > 0 && bounds.height > 0 {
             updateLayout()
         }
+
+        CATransaction.commit()
 
         // Navigate to current page (will be handled by layout() if bounds not ready)
         navigateToPage(currentPage, animated: false)
