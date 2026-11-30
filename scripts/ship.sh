@@ -9,6 +9,7 @@ OUT_APP="$ROOT_DIR/build/BadLauncher.app"
 FORMAT="both"
 CONFIG="Release"
 SKIP_BUILD="0"
+UPDATE_CASK="0"
 
 for arg in "$@"; do
   case "$arg" in
@@ -24,8 +25,11 @@ for arg in "$@"; do
     --skip-build)
       SKIP_BUILD="1"
       ;;
+    --update-cask)
+      UPDATE_CASK="1"
+      ;;
     -h|--help)
-      echo "Usage: ./scripts/ship.sh [dmg|pkg|both] [--release|--debug] [--skip-build]"
+      echo "Usage: ./scripts/ship.sh [dmg|pkg|both] [--release|--debug] [--skip-build] [--update-cask]"
       exit 0
       ;;
     *)
@@ -179,7 +183,7 @@ if [ "$FORMAT" = "pkg" ] || [ "$FORMAT" = "both" ]; then
   echo "PKG ready: $OUT_PKG (sha256: $PKG_SHA256)"
 
   CASK_FILE="$ROOT_DIR/Casks/badlauncher.rb"
-  if [ -f "$CASK_FILE" ]; then
+  if [ "$UPDATE_CASK" = "1" ] && [ -f "$CASK_FILE" ]; then
     /usr/bin/sed -i '' -E "s/^  version \".*\"/  version \"${VERSION}\"/" "$CASK_FILE"
     /usr/bin/sed -i '' -E "s/^  sha256 .*/  sha256 \"${PKG_SHA256}\"/" "$CASK_FILE"
     echo "Updated Homebrew cask (PKG): $CASK_FILE"
