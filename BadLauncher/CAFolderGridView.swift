@@ -1682,12 +1682,13 @@ extension CAFolderGridView {
                   icon.bounds.width > 0 else { continue }
             let id = ObjectIdentifier(icon)
             let destination = convert(icon.convert(icon.bounds, to: root), to: stage)
+            let tile = source.tileInWindow(for: apps[index].url.path).map { stage.convert($0, from: nil) }
             let compactSize = CGSize(width: destination.width * compactScale,
                                      height: destination.height * compactScale)
             let compact = CGRect(x: folderRect.midX + (destination.midX - gridRect.midX) * compactScale - compactSize.width / 2,
                                  y: folderRect.midY + (destination.midY - gridRect.midY) * compactScale - compactSize.height / 2,
                                  width: compactSize.width, height: compactSize.height)
-            let origin = compact
+            let origin = tile ?? compact
             let initial = visuals[id]?.frame ?? (opening ? origin : destination)
             let final = opening ? destination : origin
             let proxy = CALayer()
@@ -1711,16 +1712,20 @@ extension CAFolderGridView {
             add("transform", final: NSValue(caTransform3D: toScale)) { t in
                 NSValue(caTransform3D: FolderPresentationMotion.transform(from: fromScale, to: toScale, fraction: t))
             }
-            let initialOpacity = visuals[id]?.opacity ?? (opening ? Float(0) : 1)
-            let finalOpacity: Float = opening ? 1 : 0
+            let isMiniPreviewTile = tile != nil
+            let initialOpacity = visuals[id]?.opacity ?? (opening && !isMiniPreviewTile ? Float(0) : 1)
+            let finalOpacity: Float = opening || isMiniPreviewTile ? 1 : 0
             add("opacity", final: finalOpacity) { t in
+                if isMiniPreviewTile {
+                    return Float(1)
+                }
                 if opening {
-                    // Fade in quickly as the folder expands
-                    let p = min(1, max(0, Float(t) / 0.45))
+                    // Apps beyond the 9 mini-preview icons fade in cleanly in the second half
+                    let p = min(1, max(0, (Float(t) - 0.45) / 0.55))
                     return initialOpacity + (finalOpacity - initialOpacity) * p
                 } else {
-                    // Stay visible inside the shrinking folder, then crossfade cleanly into the 3x3 mini-icon
-                    let p = min(1, max(0, (Float(t) - 0.55) / 0.45))
+                    // Apps beyond the 9 mini-preview icons fade out quickly so only the 9 mini-icons glide home cleanly
+                    let p = min(1, max(0, Float(t) / 0.32))
                     return initialOpacity + (finalOpacity - initialOpacity) * p
                 }
             }
