@@ -980,7 +980,8 @@ struct LaunchpadView: View {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .fill(Color.white.opacity(0.08))
                         } else {
-                            Color.clear.liquidGlass(in: Capsule(style: .continuous))
+                            Color.clear
+                                .glassEffect(.clear, in: Capsule(style: .continuous))
                         }
                     }
                     .overlay {
