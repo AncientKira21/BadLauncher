@@ -1228,7 +1228,7 @@ struct LaunchpadView: View {
 
             if appStore.useCAGridRenderer {
                 CAFolderPresentation(appStore: appStore, controller: folderPresentation,
-                    iconSize: max(currentIconSize, 118),
+                    iconSize: appStore.isFullscreenMode ? max(currentIconSize, 118) : max(currentIconSize, 62),
                     onClose: { closePresentedFolder() }, onLaunchApp: { launchApp($0) },
                     backgroundLabelSample: resolvedBackgroundLabelSample,
                     backgroundLabelTints: backgroundLabelTints,

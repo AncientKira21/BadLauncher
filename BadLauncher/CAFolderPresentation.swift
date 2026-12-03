@@ -297,8 +297,8 @@ final class CAFolderPresentationHost: NSView {
     private var folderIconSize: CGFloat = 72
     private var folderShowLabels: Bool = true
     private var folderLabelFontSize: CGFloat = 13
-    private let folderTitleInset: CGFloat = 58
-    private let folderCardCornerRadius: CGFloat = 38
+    private var folderTitleInset: CGFloat { fullscreen ? 58 : 50 }
+    private var folderCardCornerRadius: CGFloat { fullscreen ? 38 : 24 }
     private enum Phase { case closed, preparing, opening, open, closing }
 
     override init(frame: NSRect) {
@@ -387,6 +387,9 @@ final class CAFolderPresentationHost: NSView {
     }
 
     private var panelRect: CGRect {
+        if !fullscreen {
+            return bounds
+        }
         let horizontal = min(fullscreen ? max(bounds.width * 0.062, 48) : 32, bounds.width / 2)
         let vertical = min(fullscreen ? max(bounds.height * 0.045, 32) : 32, bounds.height / 2)
         let maxWidth = max(0, bounds.width - horizontal * 2)
@@ -409,6 +412,16 @@ final class CAFolderPresentationHost: NSView {
     }
 
     private var glassCardRect: CGRect {
+        if !fullscreen {
+            let inset: CGFloat = 4
+            let topBar: CGFloat = folderTitleInset
+            return CGRect(
+                x: inset,
+                y: inset,
+                width: max(1, bounds.width - inset * 2),
+                height: max(140, bounds.height - topBar - inset)
+            )
+        }
         let rect = panelRect
         let trimmedHeight = max(140, rect.height - folderTitleInset)
         return CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: trimmedHeight)
@@ -461,12 +474,27 @@ final class CAFolderPresentationHost: NSView {
         })
         let isDarkFolder = appStore.effectiveAppearancePreference.isResolvedDark
         let folderNSAppearance = NSAppearance(named: isDarkFolder ? .darkAqua : .aqua)
-        let folderBgColor = isDarkFolder
-            ? NSColor(white: 0.08, alpha: 0.44).cgColor
-            : NSColor(white: 1.0, alpha: 0.46).cgColor
-        let folderBorderColor = isDarkFolder
-            ? NSColor(white: 1.0, alpha: 0.22).cgColor
-            : NSColor(white: 1.0, alpha: 0.62).cgColor
+        let folderBgColor: CGColor = {
+            if !fullscreen {
+                return isDarkFolder
+                    ? NSColor(white: 0.14, alpha: 0.72).cgColor
+                    : NSColor(white: 0.94, alpha: 0.76).cgColor
+            }
+            return isDarkFolder
+                ? NSColor(white: 0.08, alpha: 0.44).cgColor
+                : NSColor(white: 1.0, alpha: 0.46).cgColor
+        }()
+        let folderBorderColor: CGColor = {
+            if !fullscreen {
+                return isDarkFolder
+                    ? NSColor(white: 1.0, alpha: 0.22).cgColor
+                    : NSColor(white: 1.0, alpha: 0.80).cgColor
+            }
+            return isDarkFolder
+                ? NSColor(white: 1.0, alpha: 0.22).cgColor
+                : NSColor(white: 1.0, alpha: 0.62).cgColor
+        }()
+        let folderBorderWidth: CGFloat = fullscreen ? 0.6 : 1.0
 
         let root = FolderView(appStore: appStore, folder: binding, preferredIconSize: iconSize,
                               presentationState: state, labelColorOverride: labelColorOverride, labelShadow: labelShadow,
@@ -478,6 +506,8 @@ final class CAFolderPresentationHost: NSView {
             glass?.appearance = folderNSAppearance
             glass?.layer?.backgroundColor = folderBgColor
             glass?.layer?.borderColor = folderBorderColor
+            glass?.layer?.borderWidth = folderBorderWidth
+            glass?.layer?.cornerRadius = folderCardCornerRadius
         } else {
             // Keep the clipping mask outside the transformed material subtree.
             let clip = NSView(frame: bounds)
@@ -498,7 +528,7 @@ final class CAFolderPresentationHost: NSView {
             glass.layer?.masksToBounds = true
             glass.layer?.backgroundColor = folderBgColor
             glass.layer?.borderColor = folderBorderColor
-            glass.layer?.borderWidth = 0.6
+            glass.layer?.borderWidth = folderBorderWidth
             self.glass = glass
             container.addSubview(glass)
             let hosting = NSHostingView(rootView: root)

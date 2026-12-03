@@ -46,7 +46,7 @@ struct FolderView: View {
     @State private var columnsCount: Int = 4
     private let gridPadding: CGFloat = 16
     private let titlePadding: CGFloat = 16
-    private let folderTitleHeight: CGFloat = 58
+    private var folderTitleHeight: CGFloat { appStore.isFullscreenMode ? 58 : 50 }
 
     private var visualApps: [AppInfo] {
         guard let dragging = draggingApp, let pending = pendingDropIndex else { return folder.apps }
@@ -158,7 +158,9 @@ struct FolderView: View {
             GeometryReader { geo in
                 appGridSection(geometry: geo)
             }
-            .clipShape(RoundedRectangle(cornerRadius: 38, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: appStore.isFullscreenMode ? 38 : 24, style: .continuous))
+            .padding(.horizontal, appStore.isFullscreenMode ? 0 : 4)
+            .padding(.bottom, appStore.isFullscreenMode ? 0 : 4)
 
             if shouldShowFolderPageIndicator {
                 folderPageIndicator
@@ -168,51 +170,94 @@ struct FolderView: View {
     
     @ViewBuilder
     private var folderTitleSection: some View {
-        HStack {
-            Spacer()
-            VStack(spacing: 8) {
+        if !appStore.isFullscreenMode {
+            ZStack {
+                HStack {
+                    Button {
+                        if isEditingName { finishEditing() }
+                        onClose()
+                    } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 16, weight: .regular))
+                            .foregroundStyle(Color.primary.opacity(0.85))
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 18)
+                    Spacer()
+                }
+
                 if isEditingName {
                     TextField(appStore.localized(.folderNamePlaceholder), text: $folderName)
                         .textFieldStyle(.plain)
                         .multilineTextAlignment(.center)
-                        .font(.title)
-                        .foregroundColor(labelColorOverride.map { Color(nsColor: $0) } ?? .primary)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.primary)
                         .focused($isTextFieldFocused)
-                        .padding()
-                        .onSubmit {
-                            finishEditing()
-                        }
-                        .onTapGesture(count: 2) {
-                            finishEditing()
-                        }
-                        .onTapGesture {
-                            finishEditing()
-                        }
-                        .simultaneousGesture(
-                            TapGesture()
-                                .onEnded { _ in
-                                    // 点击编辑框时阻止事件冒泡到父视图
-                                }
-                        )
+                        .frame(maxWidth: 260)
+                        .onSubmit { finishEditing() }
+                        .onTapGesture(count: 2) { finishEditing() }
+                        .onTapGesture { finishEditing() }
                 } else {
                     Text(folder.name)
-                        .font(.system(size: 28, weight: .regular))
-                        .foregroundColor(labelColorOverride.map { Color(nsColor: $0) } ?? .primary)
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 10)
-                        .contentShape(Rectangle()) // 确保整个区域都可以点击
-                        .onTapGesture(count: 2) {
-                            startEditing()
-                        }
-                        .onTapGesture {
-                            // 单击时不做任何操作，避免意外触发
-                        }
-                        .id(forceRefreshTrigger) // 使用forceRefreshTrigger强制刷新
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                        .padding(.horizontal, 54)
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) { startEditing() }
+                        .id(forceRefreshTrigger)
                 }
             }
-            Spacer()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            HStack {
+                Spacer()
+                VStack(spacing: 8) {
+                    if isEditingName {
+                        TextField(appStore.localized(.folderNamePlaceholder), text: $folderName)
+                            .textFieldStyle(.plain)
+                            .multilineTextAlignment(.center)
+                            .font(.title)
+                            .foregroundColor(labelColorOverride.map { Color(nsColor: $0) } ?? .primary)
+                            .focused($isTextFieldFocused)
+                            .padding()
+                            .onSubmit {
+                                finishEditing()
+                            }
+                            .onTapGesture(count: 2) {
+                                finishEditing()
+                            }
+                            .onTapGesture {
+                                finishEditing()
+                            }
+                            .simultaneousGesture(
+                                TapGesture()
+                                    .onEnded { _ in
+                                        // 点击编辑框时阻止事件冒泡到父视图
+                                    }
+                            )
+                    } else {
+                        Text(folder.name)
+                            .font(.system(size: 28, weight: .regular))
+                            .foregroundColor(labelColorOverride.map { Color(nsColor: $0) } ?? .primary)
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 10)
+                            .contentShape(Rectangle()) // 确保整个区域都可以点击
+                            .onTapGesture(count: 2) {
+                                startEditing()
+                            }
+                            .onTapGesture {
+                                // 单击时不做任何操作，避免意外触发
+                            }
+                            .id(forceRefreshTrigger) // 使用forceRefreshTrigger强制刷新
+                    }
+                }
+                Spacer()
+            }
+            .padding(.horizontal, titlePadding)
         }
-        .padding(.horizontal, titlePadding)
     }
 
     private var shouldShowFolderPageIndicator: Bool {
