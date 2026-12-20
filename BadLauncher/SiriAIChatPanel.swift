@@ -388,8 +388,7 @@ struct SiriAIChatPanel: View {
                             .fill(Color.primary.opacity(0.08))
                     )
                 } else {
-                    Text(msg.text)
-                        .font(.system(size: 13))
+                    AIMarkdownMessageView(text: msg.text, isUser: msg.role == .user)
                         .textSelection(.enabled)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
@@ -398,6 +397,7 @@ struct SiriAIChatPanel: View {
                                 .fill(msg.role == .user ? Color.accentColor.opacity(0.85) : Color.primary.opacity(0.08))
                         )
                         .foregroundStyle(msg.role == .user ? Color.white : Color.primary)
+                        .tint(msg.role == .user ? Color.white.opacity(0.95) : Color.accentColor)
                 }
 
                 if let badge = msg.actionBadge {
@@ -423,5 +423,144 @@ struct SiriAIChatPanel: View {
         guard !trimmed.isEmpty else { return }
         draftMessage = ""
         siriAI.send(trimmed)
+    }
+}
+
+private struct AIMarkdownMessageView: View {
+    let text: String
+    let isUser: Bool
+
+    private enum Segment: Identifiable {
+        case text(id: Int, content: String)
+        case codeBlock(id: Int, language: String, code: String)
+
+        var id: Int {
+            switch self {
+            case .text(let id, _), .codeBlock(let id, _, _): return id
+            }
+        }
+    }
+
+    private var segments: [Segment] {
+        var result: [Segment] = []
+        let lines = text.components(separatedBy: "\n")
+        var inCodeBlock = false
+        var codeLang = ""
+        var buffer: [String] = []
+        var nextID = 0
+
+        func flushText() {
+            guard !buffer.isEmpty else { return }
+            result.append(.text(id: nextID, content: buffer.joined(separator: "\n")))
+            nextID += 1
+            buffer.removeAll()
+        }
+
+        func flushCode() {
+            result.append(.codeBlock(id: nextID, language: codeLang, code: buffer.joined(separator: "\n")))
+            nextID += 1
+            buffer.removeAll()
+            codeLang = ""
+        }
+
+        for line in lines {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
+                if inCodeBlock {
+                    flushCode()
+                    inCodeBlock = false
+                } else {
+                    flushText()
+                    codeLang = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                    inCodeBlock = true
+                }
+            } else {
+                buffer.append(line)
+            }
+        }
+
+        if inCodeBlock {
+            flushCode()
+        } else {
+            flushText()
+        }
+
+        return result
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(segments) { segment in
+                switch segment {
+                case .text(_, let content):
+                    renderTextBlock(content)
+                case .codeBlock(_, let language, let code):
+                    VStack(alignment: .leading, spacing: 4) {
+                        if !language.isEmpty {
+                            Text(language)
+                                .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
+                                .opacity(0.65)
+                        }
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            Text(code)
+                                .font(.system(size: 12, design: .monospaced))
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(isUser ? Color.black.opacity(0.22) : Color.primary.opacity(0.08))
+                    )
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func renderTextBlock(_ content: String) -> some View {
+        let lines = content.components(separatedBy: "\n")
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, rawLine in
+                let trimmed = rawLine.trimmingCharacters(in: .whitespaces)
+                if trimmed.isEmpty {
+                    Spacer().frame(height: 2)
+                } else if trimmed.hasPrefix("### ") {
+                    inlineMarkdownText(String(trimmed.dropFirst(4)))
+                        .font(.system(size: 13.5, weight: .semibold))
+                } else if trimmed.hasPrefix("## ") {
+                    inlineMarkdownText(String(trimmed.dropFirst(3)))
+                        .font(.system(size: 14.5, weight: .semibold))
+                } else if trimmed.hasPrefix("# ") {
+                    inlineMarkdownText(String(trimmed.dropFirst(2)))
+                        .font(.system(size: 15.5, weight: .bold))
+                } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("•")
+                            .font(.system(size: 13, weight: .bold))
+                        inlineMarkdownText(String(trimmed.dropFirst(2)))
+                            .font(.system(size: 13))
+                    }
+                    .padding(.leading, 4)
+                } else {
+                    inlineMarkdownText(rawLine)
+                        .font(.system(size: 13))
+                }
+            }
+        }
+    }
+
+    private func inlineMarkdownText(_ raw: String) -> Text {
+        if let attributed = try? AttributedString(
+            markdown: raw,
+            options: AttributedString.MarkdownParsingOptions(
+                interpretedSyntax: .inlineOnlyPreservingWhitespace
+            )
+        ) {
+            return Text(attributed)
+        }
+        return Text(raw)
     }
 }
