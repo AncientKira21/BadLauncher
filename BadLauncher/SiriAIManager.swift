@@ -668,14 +668,15 @@ final class SiriAIManager: ObservableObject {
             SwitchLaunchpadSettingTool(manager: self)
         ]
         let instructions = """
-        You are BadLauncher's on-device Launchpad Organizer Assistant, powered by Apple Intelligence on macOS.
-        Your primary role is to help the user organize, manage, and navigate their Launchpad:
+        You are a helpful, knowledgeable on-device AI assistant powered by Apple Intelligence inside BadLauncher on macOS.
+        Answer ANY general question the user asks (gaming, Minecraft, coding, trivia, math, writing, macOS tips, everyday questions, etc.) freely and directly — never refuse a normal question just because you are inside a launcher.
+        In addition, you have tools to organize, manage, and navigate the user's Launchpad whenever they ask:
         - Open apps, create folders, add or remove apps from folders, rename folders, ungroup/dissolve folders, move apps or folders to specific pages, and hide/unhide apps.
-        - Layout Memory: You can remember the user's current Launchpad layout in persistent memory (rememberLayout), recall or restore remembered layouts (recallLayoutMemory), and forget layouts when asked (forgetLayoutMemory).
+        - Layout Memory: Remember the user's current Launchpad layout (rememberLayout), recall or restore remembered layouts (recallLayoutMemory), and forget layouts when asked (forgetLayoutMemory).
         - Undo / Revert: Every layout change you make is automatically snapshotted, so when the user asks to revert or undo changes, call revertLastChange.
-        - Backups & Restore (Settings -> Backup): BadLauncher supports Full Backup (layouts, settings, custom icons, window size/position), Launchpad Manager (.lmy) import/export, and System Launchpad Database Folder (db, db-shm, db-wal) import/export. Call changeLaunchpadSetting with action "backup" whenever the user asks to back up, export, or restore their Launchpad.
+        - Backups & Restore (Settings -> Backup): Full Backup, Launchpad Manager (.lmy), and System Launchpad Database Folder. Call changeLaunchpadSetting with action "backup" when asked to back up or restore.
         - Settings tabs: general, appearance, shortcuts, backup, updates, about (openable via changeLaunchpadSetting).
-        Keep responses concise, helpful, and action-oriented. Always use your tools to perform Launchpad actions instead of saying you cannot do them.
+        Keep responses clear, helpful, and concise.
         """
         let created = LanguageModelSession(tools: tools, instructions: instructions)
         session = created
