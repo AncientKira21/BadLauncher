@@ -687,7 +687,6 @@ struct LaunchpadView: View {
         return GeometryReader { geo in
             launchpadMainContent(in: geo)
         }
-        .padding(appStore.isFullscreenMode ? 16 : 0)
         .background {
             if !appStore.isFullscreenMode {
                 WindowedGlassBackdrop(
@@ -832,25 +831,28 @@ struct LaunchpadView: View {
     }
 
     private func launchpadMainContent(in geo: GeometryProxy) -> some View {
-        let actualTopPadding = config.isFullscreen ? geo.size.height * config.topPadding : 0
+        let edgePad: CGFloat = config.isFullscreen ? 16 : 0
+        let contentWidth = max(1, geo.size.width - edgePad * 2)
+        let contentHeight = max(1, geo.size.height - edgePad * 2)
+        let actualTopPadding = config.isFullscreen ? contentHeight * config.topPadding : 0
         let actualBottomPadding = effectiveFullscreenBottomPadding
-        let actualHorizontalPadding = config.isFullscreen ? geo.size.width * config.horizontalPadding : 0
+        let actualHorizontalPadding = config.isFullscreen ? contentWidth * config.horizontalPadding : 0
         let leadingPad = actualHorizontalPadding + effectiveFullscreenLeadingDockInset
         let trailingPad = actualHorizontalPadding + effectiveFullscreenTrailingDockInset
         let indicatorTopPadding = appStore.effectivePageIndicatorTopPadding(for: currentScreenID)
         let indicatorOffset = appStore.effectivePageIndicatorOffset(for: currentScreenID)
 
-        let fallbackTop = config.isFullscreen ? (actualTopPadding + 16 + 36 + 24) : 74
-        let fallbackBottom = actualBottomPadding + (pages.count > 1 ? 26 + CGFloat(indicatorOffset) : 0)
+        let fallbackTop = edgePad + (config.isFullscreen ? (actualTopPadding + 16 + 36 + 24) : 74)
+        let fallbackBottom = edgePad + actualBottomPadding + (pages.count > 1 ? 26 + CGFloat(indicatorOffset) : 0)
         let hasValidGridFrame = fullBleedGridFrame.width > 1
             && fullBleedGridFrame.height > 1
             && fullBleedGridFrame.maxY <= geo.size.height + 2
         let caTopInset = (hasValidGridFrame ? fullBleedGridFrame.minY : fallbackTop) + (config.isFullscreen ? 0 : 4)
         let caBottomInset = max(0, hasValidGridFrame ? (geo.size.height - fullBleedGridFrame.maxY) : fallbackBottom) + (config.isFullscreen ? 0 : 6)
-        let caLeftInset = config.isFullscreen ? leadingPad : 22
-        let caRightInset = config.isFullscreen ? trailingPad : 22
+        let caLeftInset = config.isFullscreen ? (leadingPad + edgePad) : 22
+        let caRightInset = config.isFullscreen ? (trailingPad + edgePad) : 22
 
-        let caInnerWidth = max(1, geo.size.width - leadingPad - trailingPad)
+        let caInnerWidth = max(1, contentWidth - leadingPad - trailingPad)
         let caInnerHeight = max(1, hasValidGridFrame ? fullBleedGridFrame.height : (geo.size.height - fallbackTop - fallbackBottom))
         let caAppCountPerRow = config.columns
         let caMaxRowsPerPage = Int(ceil(Double(config.itemsPerPage) / Double(caAppCountPerRow)))
@@ -1313,8 +1315,10 @@ struct LaunchpadView: View {
                     .allowsHitTesting(false)
             }
             }
-            .padding(.leading, leadingPad)
-            .padding(.trailing, trailingPad)
+            .padding(.top, edgePad)
+            .padding(.bottom, edgePad)
+            .padding(.leading, leadingPad + edgePad)
+            .padding(.trailing, trailingPad + edgePad)
         }
         .coordinateSpace(name: "launchpadMain")
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
