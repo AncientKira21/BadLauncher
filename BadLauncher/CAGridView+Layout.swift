@@ -335,17 +335,22 @@ extension CAGridView {
         let availableWidth = max(0, pageWidth - contentInsets.left - contentInsets.right)
         let availableHeight = max(0, pageHeight - contentInsets.top - contentInsets.bottom)
 
+        let actualIconSize = iconSize
+        let labelHeight: CGFloat = showLabels ? (labelFontSize + 8) : 0
+        let labelTopSpacing: CGFloat = showLabels ? 6 : 0
+        let totalItemHeight = actualIconSize + labelTopSpacing + labelHeight
+
         let totalColumnSpacing = columnSpacing * CGFloat(max(columns - 1, 0))
-        let totalRowSpacing = rowSpacing * CGFloat(max(rows - 1, 0))
+        let maxAdaptiveRowSpacing = rows > 1
+            ? max(0, (availableHeight - CGFloat(rows) * totalItemHeight) / CGFloat(rows - 1))
+            : 0
+        let effectiveRowSpacing = min(rowSpacing, maxAdaptiveRowSpacing)
+        let totalRowSpacing = effectiveRowSpacing * CGFloat(max(rows - 1, 0))
         let usableWidth = max(0, availableWidth - totalColumnSpacing)
         let usableHeight = max(0, availableHeight - totalRowSpacing)
         let cellWidth = usableWidth / CGFloat(max(columns, 1))
         let cellHeight = usableHeight / CGFloat(max(rows, 1))
         let strideX = cellWidth + columnSpacing
-
-        let actualIconSize = iconSize
-        let labelHeight: CGFloat = showLabels ? (labelFontSize + 8) : 0
-        let labelTopSpacing: CGFloat = showLabels ? 6 : 0
 
         for (pageIndex, pageLayers) in iconLayers.enumerated() {
             for (localIndex, containerLayer) in pageLayers.enumerated() {
@@ -353,7 +358,7 @@ extension CAGridView {
                 let row = localIndex / columns
 
                 let cellOriginX = contentInsets.left + CGFloat(col) * strideX
-                let cellOriginY = pageHeight - contentInsets.top - CGFloat(row + 1) * cellHeight - CGFloat(row) * rowSpacing
+                let cellOriginY = pageHeight - contentInsets.top - CGFloat(row + 1) * cellHeight - CGFloat(row) * effectiveRowSpacing
 
                 let totalHeight = actualIconSize + labelTopSpacing + labelHeight
                 let containerX = CGFloat(pageIndex) * pageStride + cellOriginX

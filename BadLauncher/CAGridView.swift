@@ -725,10 +725,8 @@ final class CAGridView: NSView, CALayerDelegate, NSDraggingSource {
             // 只在窗口可见且是 key window 时处理
             guard window.isVisible && window.isKeyWindow else { return event }
             
-            // 检查事件是否在视图范围内
-            let locationInWindow = event.locationInWindow
-            let locationInView = self.convert(locationInWindow, from: nil)
-            guard self.bounds.contains(locationInView) else { return event }
+            // Allow swiping anywhere on the Launchpad window (including left/right/top/bottom edges)
+            guard event.window === window else { return event }
             
             self.handleScrollWheel(with: event)
             // 消费事件，不再传递，防止双重处理

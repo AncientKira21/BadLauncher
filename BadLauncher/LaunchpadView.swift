@@ -211,10 +211,24 @@ struct LaunchpadView: View {
     @State private var postOnboardingGridOpacity: Double = 1
     @State private var postOnboardingGridScale: CGFloat = 1
     @State private var pendingPostOnboardingReveal: Bool = false
-    @State private var stableFullscreenDockHeight: CGFloat = {
-        guard let screen = NSScreen.main else { return 0 }
-        return max(0, screen.visibleFrame.minY - screen.frame.minY)
-    }()
+    private struct FullscreenDockInsets: Equatable {
+        var bottom: CGFloat = 0
+        var left: CGFloat = 0
+        var right: CGFloat = 0
+
+        static func live(for screen: NSScreen?) -> FullscreenDockInsets {
+            guard let screen else { return FullscreenDockInsets() }
+            let frame = screen.frame
+            let visible = screen.visibleFrame
+            return FullscreenDockInsets(
+                bottom: max(0, visible.minY - frame.minY),
+                left: max(0, visible.minX - frame.minX),
+                right: max(0, frame.maxX - visible.maxX)
+            )
+        }
+    }
+
+    @State private var stableFullscreenDockInsets: FullscreenDockInsets = FullscreenDockInsets.live(for: NSScreen.main)
 
     init(appStore: AppStore) {
         _appStore = ObservedObject(wrappedValue: appStore)
@@ -782,29 +796,31 @@ struct LaunchpadView: View {
     }
 
     private func captureStableDockHeightIfIdle() {
-        guard config.isFullscreen, !isFolderOpen, !appStore.hideDock,
-              let screen = AppDelegate.shared?.launchpadWindow?.screen ?? NSScreen.main else { return }
-        let live = max(0, screen.visibleFrame.minY - screen.frame.minY)
-        if live > 1 {
-            stableFullscreenDockHeight = live
+        guard config.isFullscreen, !isFolderOpen, !appStore.hideDock else { return }
+        let screen = AppDelegate.shared?.launchpadWindow?.screen ?? NSScreen.main
+        let live = FullscreenDockInsets.live(for: screen)
+        if stableFullscreenDockInsets != live {
+            stableFullscreenDockInsets = live
         }
     }
 
     private var effectiveFullscreenBottomPadding: CGFloat {
         guard config.isFullscreen else { return 0 }
         if appStore.hideDock {
-            return 22
+            return 18
         }
-        let dockHeight: CGFloat
-        if stableFullscreenDockHeight > 1 {
-            dockHeight = stableFullscreenDockHeight
-        } else if !isFolderOpen,
-                  let screen = AppDelegate.shared?.launchpadWindow?.screen ?? NSScreen.main {
-            dockHeight = max(0, screen.visibleFrame.minY - screen.frame.minY)
-        } else {
-            dockHeight = 0
-        }
-        return dockHeight > 1 ? dockHeight + 12 : 22
+        let dockBottom = stableFullscreenDockInsets.bottom
+        return dockBottom > 1 ? dockBottom + 10 : 18
+    }
+
+    private var effectiveFullscreenLeadingDockInset: CGFloat {
+        guard config.isFullscreen, !appStore.hideDock else { return 0 }
+        return stableFullscreenDockInsets.left
+    }
+
+    private var effectiveFullscreenTrailingDockInset: CGFloat {
+        guard config.isFullscreen, !appStore.hideDock else { return 0 }
+        return stableFullscreenDockInsets.right
     }
 
     private func launchpadMainContent(in geo: GeometryProxy) -> some View {
@@ -1180,7 +1196,18 @@ struct LaunchpadView: View {
                     .frame(height: actualBottomPadding)
             }
         }
-        .padding(.horizontal, actualHorizontalPadding)
+        .padding(.leading, actualHorizontalPadding + effectiveFullscreenLeadingDockInset)
+        .padding(.trailing, actualHorizontalPadding + effectiveFullscreenTrailingDockInset)
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            captureStableDockHeightIfIdle()
+        }
+        .onChange(of: appStore.hideDock) { _, hidden in
+            if !hidden {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                    captureStableDockHeightIfIdle()
+                }
+            }
+        }
     }
 
     private var launchpadInteractionOverlay: some View {
@@ -1320,13 +1347,24 @@ struct LaunchpadView: View {
                     : 24
                 let sidePad = max(config.isFullscreen ? w * config.horizontalPadding : 0, 24)
 
+                let edgeSwipeGesture = DragGesture(minimumDistance: 18).onEnded { value in
+                    guard appStore.openFolder == nil, !appStore.isSetting, !appStore.shouldShowOnboarding else { return }
+                    let dx = value.translation.width
+                    guard abs(dx) > abs(value.translation.height), abs(dx) >= 24 else { return }
+                    if dx < 0 {
+                        navigateToNextPage(bouncingAtEdge: true)
+                    } else {
+                        navigateToPreviousPage(bouncingAtEdge: true)
+                    }
+                }
+
                 // Header area: pass through.
                 VStack(spacing: 0) {
                     Rectangle().fill(Color.clear)
                         .frame(height: topSafe)
                         .allowsHitTesting(false)
                     Spacer()
-                    // 底部边距：点击关闭
+                    // 底部边距：点击关闭 / 滑动翻页
                     Rectangle().fill(Color.clear)
                         .frame(height: bottomPad)
                         .contentShape(Rectangle())
@@ -1338,13 +1376,14 @@ struct LaunchpadView: View {
                                 handleHeaderBackgroundTap()
                             }
                         }
+                        .gesture(edgeSwipeGesture)
                 }
                 .ignoresSafeArea()
 
-                // 左右边距：点击关闭
+                // 左右边距：点击关闭 / 滑动翻页
                 HStack(spacing: 0) {
                     Rectangle().fill(Color.clear)
-                        .frame(width: sidePad)
+                        .frame(width: sidePad + effectiveFullscreenLeadingDockInset)
                         .contentShape(Rectangle())
                         .onTapGesture {
                             guard !appStore.isFolderNameEditing else { return }
@@ -1354,9 +1393,10 @@ struct LaunchpadView: View {
                                 handleHeaderBackgroundTap()
                             }
                         }
+                        .gesture(edgeSwipeGesture)
                     Spacer()
                     Rectangle().fill(Color.clear)
-                        .frame(width: sidePad)
+                        .frame(width: sidePad + effectiveFullscreenTrailingDockInset)
                         .contentShape(Rectangle())
                         .onTapGesture {
                             guard !appStore.isFolderNameEditing else { return }
@@ -1366,6 +1406,7 @@ struct LaunchpadView: View {
                                 handleHeaderBackgroundTap()
                             }
                         }
+                        .gesture(edgeSwipeGesture)
                 }
                 .ignoresSafeArea()
             }
