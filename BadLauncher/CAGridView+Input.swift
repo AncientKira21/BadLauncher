@@ -1038,7 +1038,8 @@ extension CAGridView {
         let availableWidth = max(0, pageWidth - contentInsets.left - contentInsets.right)
         let availableHeight = max(0, pageHeight - contentInsets.top - contentInsets.bottom)
         let totalColumnSpacing = columnSpacing * CGFloat(max(columns - 1, 0))
-        let totalRowSpacing = rowSpacing * CGFloat(max(rows - 1, 0))
+        let adaptiveRowSpacing = effectiveRowSpacing(forAvailableHeight: availableHeight)
+        let totalRowSpacing = adaptiveRowSpacing * CGFloat(max(rows - 1, 0))
         let usableWidth = max(0, availableWidth - totalColumnSpacing)
         let usableHeight = max(0, availableHeight - totalRowSpacing)
         let cellWidth = usableWidth / CGFloat(max(columns, 1))
@@ -1049,7 +1050,7 @@ extension CAGridView {
         let row = localIndex / columns
 
         let cellOriginX = contentInsets.left + CGFloat(col) * strideX
-        let cellOriginY = pageHeight - contentInsets.top - CGFloat(row + 1) * cellHeight - CGFloat(row) * rowSpacing
+        let cellOriginY = pageHeight - contentInsets.top - CGFloat(row + 1) * cellHeight - CGFloat(row) * adaptiveRowSpacing
 
         let actualIconSize = iconSize
         let labelHeight: CGFloat = showLabels ? labelFontSize + 8 : 0
@@ -1225,7 +1226,8 @@ extension CAGridView {
         let availableWidth = max(0, pageWidth - contentInsets.left - contentInsets.right)
         let availableHeight = max(0, pageHeight - contentInsets.top - contentInsets.bottom)
         let totalColumnSpacing = columnSpacing * CGFloat(max(columns - 1, 0))
-        let totalRowSpacing = rowSpacing * CGFloat(max(rows - 1, 0))
+        let adaptiveRowSpacing = effectiveRowSpacing(forAvailableHeight: availableHeight)
+        let totalRowSpacing = adaptiveRowSpacing * CGFloat(max(rows - 1, 0))
         let usableWidth = max(0, availableWidth - totalColumnSpacing)
         let usableHeight = max(0, availableHeight - totalRowSpacing)
         let cellWidth = usableWidth / CGFloat(max(columns, 1))
@@ -1236,7 +1238,7 @@ extension CAGridView {
         let row = localIndex / columns
 
         let cellOriginX = contentInsets.left + CGFloat(col) * strideX
-        let cellOriginY = pageHeight - contentInsets.top - CGFloat(row + 1) * cellHeight - CGFloat(row) * rowSpacing
+        let cellOriginY = pageHeight - contentInsets.top - CGFloat(row + 1) * cellHeight - CGFloat(row) * adaptiveRowSpacing
 
         let labelHeight: CGFloat = showLabels ? (labelFontSize + 8) : 0
         let labelTopSpacing: CGFloat = showLabels ? 6 : 0
@@ -1417,8 +1419,10 @@ extension CAGridView {
 
     // MARK: - 边缘翻页检测
     func checkEdgeDrag(at point: CGPoint) {
-        let leftEdge = point.x < edgeDragThreshold
-        let rightEdge = point.x > bounds.width - edgeDragThreshold
+        let leftThreshold = max(edgeDragThreshold, contentInsets.left)
+        let rightThreshold = max(edgeDragThreshold, contentInsets.right)
+        let leftEdge = point.x < leftThreshold
+        let rightEdge = point.x > bounds.width - rightThreshold
 
         if leftEdge && currentPage > 0 {
             // 左边缘 - 翻到上一页
@@ -1505,13 +1509,14 @@ extension CAGridView {
         let availableWidth = max(0, pageWidth - contentInsets.left - contentInsets.right)
         let availableHeight = max(0, pageHeight - contentInsets.top - contentInsets.bottom)
         let totalColumnSpacing = columnSpacing * CGFloat(max(columns - 1, 0))
-        let totalRowSpacing = rowSpacing * CGFloat(max(rows - 1, 0))
+        let adaptiveRowSpacing = effectiveRowSpacing(forAvailableHeight: availableHeight)
+        let totalRowSpacing = adaptiveRowSpacing * CGFloat(max(rows - 1, 0))
         let usableWidth = max(0, availableWidth - totalColumnSpacing)
         let usableHeight = max(0, availableHeight - totalRowSpacing)
         let cellWidth = usableWidth / CGFloat(max(columns, 1))
         let cellHeight = usableHeight / CGFloat(max(rows, 1))
         let strideX = cellWidth + columnSpacing
-        let strideY = cellHeight + rowSpacing
+        let strideY = cellHeight + adaptiveRowSpacing
 
         // 计算点击位置相对于当前页的坐标
         let pageX = adjustedX - CGFloat(effectivePageIndex) * pageStride
@@ -1775,13 +1780,14 @@ extension CAGridView {
         let availableWidth = max(0, pageWidth - contentInsets.left - contentInsets.right)
         let availableHeight = max(0, pageHeight - contentInsets.top - contentInsets.bottom)
         let totalColumnSpacing = columnSpacing * CGFloat(max(columns - 1, 0))
-        let totalRowSpacing = rowSpacing * CGFloat(max(rows - 1, 0))
+        let adaptiveRowSpacing = effectiveRowSpacing(forAvailableHeight: availableHeight)
+        let totalRowSpacing = adaptiveRowSpacing * CGFloat(max(rows - 1, 0))
         let usableWidth = max(0, availableWidth - totalColumnSpacing)
         let usableHeight = max(0, availableHeight - totalRowSpacing)
         let cellWidth = usableWidth / CGFloat(max(columns, 1))
         let cellHeight = usableHeight / CGFloat(max(rows, 1))
         let strideX = cellWidth + columnSpacing
-        let strideY = cellHeight + rowSpacing
+        let strideY = cellHeight + adaptiveRowSpacing
 
         // 计算点击位置相对于当前页的坐标
         let pageX = adjustedX - CGFloat(pageIndex) * pageStride

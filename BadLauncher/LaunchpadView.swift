@@ -229,6 +229,14 @@ struct LaunchpadView: View {
     }
 
     @State private var stableFullscreenDockInsets: FullscreenDockInsets = FullscreenDockInsets.live(for: NSScreen.main)
+    @State private var fullBleedGridFrame: CGRect = .zero
+
+    private var isFullBleedCAGrid: Bool {
+        appStore.useCAGridRenderer
+            && !appStore.shouldShowOnboarding
+            && !appStore.isInitialLoading
+            && !(filteredItems.isEmpty && !appStore.searchQuery.isEmpty)
+    }
 
     init(appStore: AppStore) {
         _appStore = ObservedObject(wrappedValue: appStore)
@@ -827,10 +835,65 @@ struct LaunchpadView: View {
         let actualTopPadding = config.isFullscreen ? geo.size.height * config.topPadding : 0
         let actualBottomPadding = effectiveFullscreenBottomPadding
         let actualHorizontalPadding = config.isFullscreen ? geo.size.width * config.horizontalPadding : 0
+        let leadingPad = actualHorizontalPadding + effectiveFullscreenLeadingDockInset
+        let trailingPad = actualHorizontalPadding + effectiveFullscreenTrailingDockInset
         let indicatorTopPadding = appStore.effectivePageIndicatorTopPadding(for: currentScreenID)
         let indicatorOffset = appStore.effectivePageIndicatorOffset(for: currentScreenID)
 
-        return VStack {
+        let fallbackTop = config.isFullscreen ? (actualTopPadding + 16 + 36 + 24) : 74
+        let fallbackBottom = actualBottomPadding + (pages.count > 1 ? 26 + CGFloat(indicatorOffset) : 0)
+        let hasValidGridFrame = fullBleedGridFrame.width > 1
+            && fullBleedGridFrame.height > 1
+            && fullBleedGridFrame.maxY <= geo.size.height + 2
+        let caTopInset = (hasValidGridFrame ? fullBleedGridFrame.minY : fallbackTop) + (config.isFullscreen ? 0 : 4)
+        let caBottomInset = max(0, hasValidGridFrame ? (geo.size.height - fullBleedGridFrame.maxY) : fallbackBottom) + (config.isFullscreen ? 0 : 6)
+        let caLeftInset = config.isFullscreen ? leadingPad : 22
+        let caRightInset = config.isFullscreen ? trailingPad : 22
+
+        let caInnerWidth = max(1, geo.size.width - leadingPad - trailingPad)
+        let caInnerHeight = max(1, hasValidGridFrame ? fullBleedGridFrame.height : (geo.size.height - fallbackTop - fallbackBottom))
+        let caAppCountPerRow = config.columns
+        let caMaxRowsPerPage = Int(ceil(Double(config.itemsPerPage) / Double(caAppCountPerRow)))
+        let caAppHeight = max(56, (caInnerHeight - config.rowSpacing * CGFloat(caMaxRowsPerPage - 1)) / CGFloat(caMaxRowsPerPage))
+        let caColumnWidth = max(40, (caInnerWidth - config.columnSpacing * CGFloat(caAppCountPerRow - 1)) / CGFloat(caAppCountPerRow))
+        let caBaseIconSize = min(caColumnWidth, caAppHeight) * CGFloat(min(max(appStore.iconScale, 0.6), 1.15))
+        let effectiveCAIconSize = config.isFullscreen ? caBaseIconSize : min(caBaseIconSize * 1.15, 84)
+        let externalDragSourceIndex: Int? = draggingItem.flatMap { filteredItems.firstIndex(of: $0) }
+        let externalDragHoverIndex: Int? = draggingItem != nil ? pendingDropIndex : nil
+
+        return ZStack {
+            if isFullBleedCAGrid {
+                CAGridViewRepresentable(
+                    appStore: appStore,
+                    items: filteredItems,
+                    iconSize: effectiveCAIconSize,
+                    columnSpacing: config.columnSpacing,
+                    rowSpacing: config.rowSpacing,
+                    contentInsets: NSEdgeInsets(top: caTopInset, left: caLeftInset, bottom: caBottomInset, right: caRightInset),
+                    pageSpacing: config.pageSpacing,
+                    onOpenApp: nil,
+                    onOpenFolder: { folder in
+                        withAnimation(LNAnimations.springFast) {
+                            appStore.openFolder = folder
+                        }
+                    },
+                    onEmptyAreaClicked: {
+                        handleHeaderBackgroundTap()
+                    },
+                    externalDragSourceIndex: externalDragSourceIndex,
+                    externalDragHoverIndex: externalDragHoverIndex,
+                    selectedIndex: isKeyboardNavigationActive ? selectedIndex : nil,
+                    folderPresentation: folderPresentation,
+                    backgroundLabelSample: resolvedBackgroundLabelSample,
+                    backgroundLabelTints: backgroundLabelTints
+                )
+                .frame(width: geo.size.width, height: geo.size.height)
+                .opacity(isFolderOpen ? 0.1 : postOnboardingGridOpacity)
+                .scaleEffect(appStore.shouldShowOnboarding ? 1 : postOnboardingGridScale)
+                .allowsHitTesting(!isFolderOpen)
+            }
+
+            VStack {
             // 在顶部添加动态padding（全屏模式）
             if config.isFullscreen {
                 Spacer()
@@ -839,6 +902,7 @@ struct LaunchpadView: View {
                     .onTapGesture {
                         handleHeaderBackgroundTap()
                     }
+                    .allowsHitTesting(!isFullBleedCAGrid)
             }
             ZStack {
                 let controlStyle = resolvedWallpaperControlStyle
@@ -1133,13 +1197,15 @@ struct LaunchpadView: View {
             .padding(.horizontal, config.isFullscreen ? 16 : 0)
             .background(
                 ZStack {
-                    // Search and toolbar controls remain above this catcher, so
-                    // only otherwise-empty header space closes LaunchNext.
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            handleHeaderBackgroundTap()
-                        }
+                    if !isFullBleedCAGrid {
+                        // Search and toolbar controls remain above this catcher, so
+                        // only otherwise-empty header space closes LaunchNext.
+                        Color.clear
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                handleHeaderBackgroundTap()
+                            }
+                    }
 
                     GeometryReader { proxy in
                         // Track the total header height, including dynamic top padding and extra spacing.
@@ -1165,11 +1231,61 @@ struct LaunchpadView: View {
             // 保持原有上下留白，去掉可见的分割线
             Spacer()
                 .frame(height: 24)
+                .allowsHitTesting(false)
 
             GeometryReader { gridGeo in
-                gridRegion(in: gridGeo,
-                           actualTopPadding: actualTopPadding,
-                           actualBottomPadding: actualBottomPadding)
+                if isFullBleedCAGrid {
+                    let measuredFrame = gridGeo.frame(in: .named("launchpadMain"))
+                    ZStack(alignment: .topLeading) {
+                        Color.clear
+                            .allowsHitTesting(false)
+                            .onAppear {
+                                if fullBleedGridFrame != measuredFrame {
+                                    fullBleedGridFrame = measuredFrame
+                                }
+                                captureGridGeometry(gridGeo, columnWidth: caColumnWidth, appHeight: caAppHeight, iconSize: caBaseIconSize)
+                            }
+                            .onChange(of: measuredFrame) { _, newFrame in
+                                if fullBleedGridFrame != newFrame {
+                                    fullBleedGridFrame = newFrame
+                                }
+                                DispatchQueue.main.async {
+                                    captureGridGeometry(gridGeo, columnWidth: caColumnWidth, appHeight: caAppHeight, iconSize: caBaseIconSize)
+                                }
+                            }
+                            .onChange(of: appStore.handoffDraggingApp) {
+                                if appStore.openFolder == nil, appStore.handoffDraggingApp != nil {
+                                    startHandoffDragIfNeeded(geo: gridGeo, columnWidth: caColumnWidth, appHeight: caAppHeight, iconSize: caBaseIconSize)
+                                }
+                            }
+                            .onChange(of: appStore.openFolder) {
+                                if appStore.openFolder == nil, appStore.handoffDraggingApp != nil {
+                                    startHandoffDragIfNeeded(geo: gridGeo, columnWidth: caColumnWidth, appHeight: caAppHeight, iconSize: caBaseIconSize)
+                                }
+                            }
+                            .onChange(of: appStore.gridRefreshTrigger) { _, _ in
+                                DispatchQueue.main.async {
+                                    captureGridGeometry(gridGeo, columnWidth: caColumnWidth, appHeight: caAppHeight, iconSize: caBaseIconSize)
+                                }
+                            }
+
+                        if let draggingItem {
+                            DragPreviewItem(item: draggingItem,
+                                            iconSize: caBaseIconSize,
+                                            labelWidth: caColumnWidth * 0.9,
+                                            scale: dragPreviewScale)
+                                .position(x: dragPreviewPosition.x, y: dragPreviewPosition.y)
+                                .zIndex(100)
+                                .allowsHitTesting(false)
+                        }
+                    }
+                    .coordinateSpace(name: "grid")
+                    .allowsHitTesting(false)
+                } else {
+                    gridRegion(in: gridGeo,
+                               actualTopPadding: actualTopPadding,
+                               actualBottomPadding: actualBottomPadding)
+                }
             }
             .opacity(appStore.shouldShowOnboarding ? 1 : postOnboardingGridOpacity)
             .scaleEffect(appStore.shouldShowOnboarding ? 1 : postOnboardingGridScale)
@@ -1194,10 +1310,13 @@ struct LaunchpadView: View {
             if config.isFullscreen {
                 Spacer()
                     .frame(height: actualBottomPadding)
+                    .allowsHitTesting(false)
             }
+            }
+            .padding(.leading, leadingPad)
+            .padding(.trailing, trailingPad)
         }
-        .padding(.leading, actualHorizontalPadding + effectiveFullscreenLeadingDockInset)
-        .padding(.trailing, actualHorizontalPadding + effectiveFullscreenTrailingDockInset)
+        .coordinateSpace(name: "launchpadMain")
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             captureStableDockHeightIfIdle()
         }
@@ -1338,77 +1457,65 @@ struct LaunchpadView: View {
             }
 
             // The header passes events through; clicking the outer window margins dismisses LaunchNext.
-            GeometryReader { proxy in
-                let w = proxy.size.width
-                let h = proxy.size.height
-                let topSafe = max(0, headerTotalHeight)
-                let bottomPad = config.isFullscreen
-                    ? max(effectiveFullscreenBottomPadding, 24)
-                    : 24
-                let sidePad = max(config.isFullscreen ? w * config.horizontalPadding : 0, 24)
+            // When the CA grid is active, it spans edge-to-edge natively so outer margins use the exact same code path.
+            if !isFullBleedCAGrid {
+                GeometryReader { proxy in
+                    let w = proxy.size.width
+                    let topSafe = max(0, headerTotalHeight)
+                    let bottomPad = config.isFullscreen
+                        ? max(effectiveFullscreenBottomPadding, 24)
+                        : 24
+                    let sidePad = max(config.isFullscreen ? w * config.horizontalPadding : 0, 24)
 
-                let edgeSwipeGesture = DragGesture(minimumDistance: 18).onEnded { value in
-                    guard appStore.openFolder == nil, !appStore.isSetting, !appStore.shouldShowOnboarding else { return }
-                    let dx = value.translation.width
-                    guard abs(dx) > abs(value.translation.height), abs(dx) >= 24 else { return }
-                    if dx < 0 {
-                        navigateToNextPage(bouncingAtEdge: true)
-                    } else {
-                        navigateToPreviousPage(bouncingAtEdge: true)
+                    // Header area: pass through.
+                    VStack(spacing: 0) {
+                        Rectangle().fill(Color.clear)
+                            .frame(height: topSafe)
+                            .allowsHitTesting(false)
+                        Spacer()
+                        // 底部边距：点击关闭
+                        Rectangle().fill(Color.clear)
+                            .frame(height: bottomPad)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                guard !appStore.isFolderNameEditing else { return }
+                                if appStore.openFolder != nil {
+                                    closePresentedFolder()
+                                } else {
+                                    handleHeaderBackgroundTap()
+                                }
+                            }
                     }
-                }
+                    .ignoresSafeArea()
 
-                // Header area: pass through.
-                VStack(spacing: 0) {
-                    Rectangle().fill(Color.clear)
-                        .frame(height: topSafe)
-                        .allowsHitTesting(false)
-                    Spacer()
-                    // 底部边距：点击关闭 / 滑动翻页
-                    Rectangle().fill(Color.clear)
-                        .frame(height: bottomPad)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            guard !appStore.isFolderNameEditing else { return }
-                            if appStore.openFolder != nil {
-                                closePresentedFolder()
-                            } else {
-                                handleHeaderBackgroundTap()
+                    // 左右边距：点击关闭
+                    HStack(spacing: 0) {
+                        Rectangle().fill(Color.clear)
+                            .frame(width: sidePad + effectiveFullscreenLeadingDockInset)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                guard !appStore.isFolderNameEditing else { return }
+                                if appStore.openFolder != nil {
+                                    closePresentedFolder()
+                                } else {
+                                    handleHeaderBackgroundTap()
+                                }
                             }
-                        }
-                        .gesture(edgeSwipeGesture)
+                        Spacer()
+                        Rectangle().fill(Color.clear)
+                            .frame(width: sidePad + effectiveFullscreenTrailingDockInset)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                guard !appStore.isFolderNameEditing else { return }
+                                if appStore.openFolder != nil {
+                                    closePresentedFolder()
+                                } else {
+                                    handleHeaderBackgroundTap()
+                                }
+                            }
+                    }
+                    .ignoresSafeArea()
                 }
-                .ignoresSafeArea()
-
-                // 左右边距：点击关闭 / 滑动翻页
-                HStack(spacing: 0) {
-                    Rectangle().fill(Color.clear)
-                        .frame(width: sidePad + effectiveFullscreenLeadingDockInset)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            guard !appStore.isFolderNameEditing else { return }
-                            if appStore.openFolder != nil {
-                                closePresentedFolder()
-                            } else {
-                                handleHeaderBackgroundTap()
-                            }
-                        }
-                        .gesture(edgeSwipeGesture)
-                    Spacer()
-                    Rectangle().fill(Color.clear)
-                        .frame(width: sidePad + effectiveFullscreenTrailingDockInset)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            guard !appStore.isFolderNameEditing else { return }
-                            if appStore.openFolder != nil {
-                                closePresentedFolder()
-                            } else {
-                                handleHeaderBackgroundTap()
-                            }
-                        }
-                        .gesture(edgeSwipeGesture)
-                }
-                .ignoresSafeArea()
             }
         }
     }

@@ -322,6 +322,15 @@ extension CAGridView {
 
     // MARK: - Layout
 
+    func effectiveRowSpacing(forAvailableHeight availableHeight: CGFloat) -> CGFloat {
+        guard rows > 1 else { return 0 }
+        let labelHeight: CGFloat = showLabels ? (labelFontSize + 8) : 0
+        let labelTopSpacing: CGFloat = showLabels ? 6 : 0
+        let totalItemHeight = iconSize + labelTopSpacing + labelHeight
+        let maxAdaptiveRowSpacing = max(0, (availableHeight - CGFloat(rows) * totalItemHeight) / CGFloat(rows - 1))
+        return min(rowSpacing, maxAdaptiveRowSpacing)
+    }
+
     func updateLayout() {
         guard bounds.width > 0, bounds.height > 0 else { return }
 
@@ -338,13 +347,9 @@ extension CAGridView {
         let actualIconSize = iconSize
         let labelHeight: CGFloat = showLabels ? (labelFontSize + 8) : 0
         let labelTopSpacing: CGFloat = showLabels ? 6 : 0
-        let totalItemHeight = actualIconSize + labelTopSpacing + labelHeight
 
         let totalColumnSpacing = columnSpacing * CGFloat(max(columns - 1, 0))
-        let maxAdaptiveRowSpacing = rows > 1
-            ? max(0, (availableHeight - CGFloat(rows) * totalItemHeight) / CGFloat(rows - 1))
-            : 0
-        let effectiveRowSpacing = min(rowSpacing, maxAdaptiveRowSpacing)
+        let effectiveRowSpacing = effectiveRowSpacing(forAvailableHeight: availableHeight)
         let totalRowSpacing = effectiveRowSpacing * CGFloat(max(rows - 1, 0))
         let usableWidth = max(0, availableWidth - totalColumnSpacing)
         let usableHeight = max(0, availableHeight - totalRowSpacing)
